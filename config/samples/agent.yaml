@@ -1,0 +1,14 @@
+apiVersion: agents.kubezilla.dev/v1alpha1
+kind: Agent
+metadata:
+  name: payments-sre
+  namespace: kubezilla-system
+spec:
+  scope:
+    namespaces: ["payments"]
+  autonomy: assisted          # observe | assisted | auto-safe | autonomous
+  model: claude-opus-4-8
+  sandbox:
+    runtime: gvisor           # or kata for hardware-isolated execution
+    ttlSeconds: 300
+  policyRef: payments-guardrails

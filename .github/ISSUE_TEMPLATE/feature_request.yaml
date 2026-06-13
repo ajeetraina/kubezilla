@@ -1,0 +1,19 @@
+name: 💡 Feature request / idea
+description: Suggest an analyzer, remediation strategy, or integration
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Analyzer, Remediation strategy, Sandbox/security, LLM provider, Operator/CRD, CLI/UX, Docs, Other]

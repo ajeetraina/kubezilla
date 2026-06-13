@@ -1,0 +1,28 @@
+# Binaries
+/bin/
+/dist/
+kubezilla
+*.exe
+*.test
+*.out
+
+# Go
+/vendor/
+go.work
+go.work.sum
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Local config & secrets
+*.local.yaml
+.env
+.env.*
+kubeconfig
+*.kubeconfig
+
+# Coverage
+coverage.txt
+cover.out

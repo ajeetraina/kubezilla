@@ -1,0 +1,68 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agents.agents.kubezilla.dev
+spec:
+  group: agents.kubezilla.dev
+  names:
+    kind: Agent
+    listKind: AgentList
+    plural: agents
+    singular: agent
+    shortNames: [kz]
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Autonomy
+          type: string
+          jsonPath: .spec.autonomy
+        - name: Model
+          type: string
+          jsonPath: .spec.model
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: Open
+          type: integer
+          jsonPath: .status.openIncidents
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                scope:
+                  type: object
+                  properties:
+                    namespaces:
+                      type: array
+                      items:
+                        type: string
+                autonomy:
+                  type: string
+                  enum: [observe, assisted, auto-safe, autonomous]
+                  default: assisted
+                model:
+                  type: string
+                  default: claude-opus-4-8
+                policyRef:
+                  type: string
+                sandbox:
+                  type: object
+                  properties:
+                    runtime:
+                      type: string
+                      enum: [gvisor, kata]
+                      default: gvisor
+                    ttlSeconds:
+                      type: integer
+                      default: 300
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true

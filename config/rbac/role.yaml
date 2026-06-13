@@ -1,0 +1,42 @@
+# KubeZilla's OWN identity is intentionally read-mostly. It never mutates
+# workloads directly — all mutation flows through ephemeral, least-privilege
+# ServiceAccounts minted per-plan and executed inside an Agent Sandbox.
+# See docs/safe-autonomy.md.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubezilla
+  labels:
+    app.kubernetes.io/name: kubezilla
+rules:
+  # Observe: read-only across the resources analyzers inspect.
+  - apiGroups: [""]
+    resources: [pods, services, events, nodes, configmaps, persistentvolumeclaims, endpoints]
+    verbs: [get, list, watch]
+  - apiGroups: ["apps"]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: ["batch"]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: ["autoscaling"]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  # KubeZilla CRDs (operator mode).
+  - apiGroups: ["agents.kubezilla.dev"]
+    resources: [agents, incidents]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: ["agents.kubezilla.dev"]
+    resources: [agents/status, incidents/status]
+    verbs: [get, update, patch]
+  # Mint and tear down the ephemeral, scoped identities used for remediation.
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [create, delete, get]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: [roles, rolebindings]
+    verbs: [create, delete, get]
+  # Create kernel-isolated Agent Sandboxes to run remediation.
+  - apiGroups: ["agents.x-k8s.io"]
+    resources: [sandboxes]
+    verbs: [create, get, list, watch, delete]

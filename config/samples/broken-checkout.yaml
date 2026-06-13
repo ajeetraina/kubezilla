@@ -1,0 +1,36 @@
+# A deliberately-broken workload for the KubeZilla demo.
+#
+# The container listens on :3000 but the liveness probe checks :8080, so the
+# kubelet keeps killing it -> restarts climb -> CrashLoopBackOff. KubeZilla's
+# Pod analyzer flags it, the LLM identifies the probe/port mismatch, and the
+# proposed remediation re-points the probe at :3000.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: default
+  labels:
+    app: checkout
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      containers:
+        - name: checkout
+          image: hashicorp/http-echo:1.0
+          args: ["-listen=:3000", "-text=checkout ok"]
+          ports:
+            - containerPort: 3000
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080        # BUG: app listens on 3000, not 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 2

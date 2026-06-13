@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="KubeZilla logo">
+  <defs>
+    <linearGradient id="kz" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#326CE5"/>
+      <stop offset="1" stop-color="#16B364"/>
+    </linearGradient>
+  </defs>
+  <!-- hex shield (k8s nod) -->
+  <path d="M100 12 L168 50 L168 126 L100 164 L32 126 L32 50 Z"
+        fill="url(#kz)" stroke="#0b1f3a" stroke-width="4" stroke-linejoin="round"/>
+  <!-- zilla scales / spikes -->
+  <path d="M100 40 L114 60 L100 56 L86 60 Z" fill="#0b1f3a" opacity="0.85"/>
+  <path d="M70 74 L84 94 L70 90 L56 94 Z" fill="#0b1f3a" opacity="0.65"/>
+  <path d="M130 74 L144 94 L130 90 L116 94 Z" fill="#0b1f3a" opacity="0.65"/>
+  <!-- helm wheel core -->
+  <circle cx="100" cy="96" r="30" fill="none" stroke="#ffffff" stroke-width="6"/>
+  <circle cx="100" cy="96" r="8" fill="#ffffff"/>
+  <g stroke="#ffffff" stroke-width="6" stroke-linecap="round">
+    <line x1="100" y1="96" x2="100" y2="66"/>
+    <line x1="100" y1="96" x2="126" y2="111"/>
+    <line x1="100" y1="96" x2="74" y2="111"/>
+  </g>
+  <text x="100" y="150" text-anchor="middle" font-family="ui-monospace,Menlo,monospace"
+        font-size="18" font-weight="700" fill="#ffffff" letter-spacing="1">🦖</text>
+</svg>
