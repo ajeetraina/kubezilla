@@ -1,0 +1,10 @@
+version: "2"
+# A deliberately conservative, deterministic set so the lint gate is meaningful
+# without being noisy. Expand as the project matures.
+linters:
+  default: none
+  enable:
+    - govet
+    - ineffassign
+    - unused
+    - misspell

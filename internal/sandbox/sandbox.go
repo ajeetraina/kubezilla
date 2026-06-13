@@ -83,7 +83,7 @@ func NewExecutor(ctx context.Context, dyn dynamic.Interface, cfg Config) Executo
 	if Available(ctx, dyn) {
 		return &SandboxExecutor{dyn: dyn, cfg: cfg}
 	}
-	return &LocalExecutor{cfg: cfg}
+	return &LocalExecutor{}
 }
 
 // SandboxExecutor runs the plan inside an Agent Sandbox custom resource.
@@ -146,9 +146,7 @@ func (e *SandboxExecutor) buildSandbox(plan *remediation.Plan, token string) *un
 // LocalExecutor is the graceful-degradation fallback when Agent Sandbox is not
 // installed. It still honors the scoped-token + validated-plan contract, but
 // cannot provide kernel isolation, so it warns loudly.
-type LocalExecutor struct {
-	cfg Config
-}
+type LocalExecutor struct{}
 
 func (e *LocalExecutor) Execute(_ context.Context, plan *remediation.Plan, _ string) (*Result, error) {
 	if err := plan.Validate(); err != nil {

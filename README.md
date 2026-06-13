@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="KubeZilla" width="170"/>
-
 # KubeZilla 🦖
 
 ### The autonomous Kubernetes SRE you can actually trust to act — because it's caged.
@@ -14,7 +12,7 @@
 [![CI](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml/badge.svg)](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/kubezilla)
 
-[Quickstart](#-quickstart) · [Why KubeZilla](#-why-kubezilla) · [Architecture](docs/architecture.md) · [Safe Autonomy](docs/safe-autonomy.md) · [Roadmap](ROADMAP.md)
+[Quickstart](#-quickstart) · [What it does](#-what-kubezilla-does) · [Architecture](docs/architecture.md) · [Safe Autonomy](docs/safe-autonomy.md) · [Roadmap](ROADMAP.md)
 
 </div>
 
@@ -22,29 +20,26 @@
 
 ## 🦖 The 30-second pitch
 
-[`k8sgpt`](https://github.com/k8sgpt-ai/k8sgpt) made Kubernetes troubleshooting magical — but it **only diagnoses**. It tells you what's broken; you still fix it by hand at 3am.
+Diagnosing a broken cluster is only half the job — someone still has to *fix* it, by hand, often at 3am. True autonomy means letting an agent close that loop: detect the problem, reason about the root cause, apply the fix, and confirm it worked.
 
-The obvious next step is autonomy. The reason nobody trusts an autonomous agent on their cluster is **safety**: you do *not* want an LLM holding cluster-admin, free-handing `kubectl delete` against prod.
+The thing standing in the way is **trust**. You do *not* want an LLM holding cluster-admin, free-handing `kubectl delete` against prod.
 
-**KubeZilla closes that gap.** It runs the full SRE loop autonomously, but every diagnostic command and every line of LLM-generated remediation executes inside a **gVisor/Kata-isolated [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/)** with a **scoped, time-boxed ServiceAccount**, a **dry-run gate**, a **full audit trail**, and **automatic rollback**. The blast radius is the sandbox — not your node.
+**KubeZilla makes autonomy safe.** It runs the full SRE loop on its own, but every diagnostic command and every line of LLM-generated remediation executes inside a **gVisor/Kata-isolated [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/)** with a **scoped, time-boxed ServiceAccount**, a **dry-run gate**, a **full audit trail**, and **automatic rollback**. The blast radius is the sandbox — not your node.
 
-> **k8sgpt diagnoses. kagent orchestrates. KubeZilla *acts safely*.**
+> **Reason freely. Act minimally. The model sees everything; the executor can touch almost nothing.**
 
 ---
 
-## ✨ Why KubeZilla
+## ✨ What KubeZilla does
 
-| | k8sgpt | kagent | **KubeZilla** |
-|---|:---:|:---:|:---:|
-| AI-powered diagnosis | ✅ | ✅ | ✅ |
-| Autonomous remediation | ❌ | ⚠️ | ✅ |
-| Kernel-isolated execution (gVisor/Kata) | ❌ | ❌ | ✅ |
-| Scoped, ephemeral credentials per action | ❌ | ❌ | ✅ |
-| Dry-run + human approval gates | ❌ | ⚠️ | ✅ |
-| Automatic rollback on failed verify | ❌ | ❌ | ✅ |
-| Full, replayable audit trail | ⚠️ | ⚠️ | ✅ |
-| Multi-LLM (Claude / OpenAI / Gemini / Ollama) | ✅ | ✅ | ✅ |
-| CLI **and** GitOps-native Operator | ⚠️ | ✅ | ✅ |
+- 🔍 **Detects & diagnoses** — read-only analyzers scan pods, deployments, events and more, then a pluggable LLM ranks the most likely root cause with a confidence score.
+- 🛠️ **Remediates autonomously** — turns the diagnosis into a **typed remediation plan** (not free-text shell), then applies it and verifies the result.
+- 🔒 **Acts inside a sandbox** — every action runs kernel-isolated (gVisor/Kata) with **ephemeral, least-privilege credentials** that expire in minutes. KubeZilla's own identity is read-mostly and never touches your workloads directly.
+- ↩️ **Rolls back automatically** — every action ships its own undo; if the fix doesn't verify, KubeZilla reverts it and escalates. *No rollback, no apply.*
+- 🎚️ **Stays in your control** — dial autonomy from "diagnose only" to "fully autonomous," with policy guardrails and human approval gates.
+- 🧾 **Leaves an audit trail** — every decision (signals → hypothesis → plan → action → result) is recorded and replayable.
+- 🧠 **Works with your model** — Claude (default), OpenAI, Gemini, or a local Ollama. Never locked in.
+- ⚙️ **CLI _and_ GitOps-native** — a one-command CLI to start in 60 seconds, plus CRDs and an operator for declarative, in-cluster autonomy.
 
 ---
 
@@ -58,7 +53,7 @@ go install github.com/ajeetraina/kubezilla/cmd/kubezilla@latest
 export ANTHROPIC_API_KEY=sk-ant-...
 export KUBEZILLA_MODEL=claude-opus-4-8
 
-# 1. Diagnose — like k8sgpt, but with a remediation plan attached
+# 1. Scan — a read-only diagnosis of your cluster
 kubezilla analyze
 
 # 2. Let it propose a fix — dry-run, nothing touches the cluster yet
@@ -123,7 +118,7 @@ KubeZilla never makes you choose between "useless" and "terrifying." Dial it in:
 
 | Level | Behavior | Use it for |
 |---|---|---|
-| `observe` | Diagnose only, like k8sgpt | First day on a new cluster |
+| `observe` | Diagnose only — never mutates | First day on a new cluster |
 | `assisted` | Propose + apply on approval (**default**) | Prod, with a human in the loop |
 | `auto-safe` | Auto-apply allow-listed low-risk fixes | Restarts, probe fixes, HPA nudges |
 | `autonomous` | Full loop within policy budget | Dev/staging, blue-green, on-call relief |
