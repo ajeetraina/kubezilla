@@ -18,7 +18,7 @@
 
 ---
 
-## 🦖 The 30-second pitch
+## 🦖 Goal
 
 Diagnosing a broken cluster is only half the job — someone still has to *fix* it, by hand, often at 3am. True autonomy means letting an agent close that loop: detect the problem, reason about the root cause, apply the fix, and confirm it worked.
 
