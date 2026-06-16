@@ -1,0 +1,38 @@
+# Default values for KubeZilla.
+
+image:
+  repository: ghcr.io/ajeetraina/kubezilla
+  tag: ""            # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+
+# LLM configuration. The model determines the provider (Claude by default).
+llm:
+  model: claude-opus-4-8
+  # Name of an existing Secret holding the provider API key.
+  apiKeySecret: kubezilla-llm
+  apiKeySecretKey: api-key
+
+# Default safety posture for agents created via this release.
+defaults:
+  autonomy: assisted          # observe | assisted | auto-safe | autonomous
+  sandbox:
+    runtime: gvisor           # gvisor | kata
+    ttlSeconds: 300
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+serviceAccount:
+  create: true
+  name: kubezilla
+
+# Install the bundled ClusterRole/Binding (read-mostly; see docs/safe-autonomy.md).
+rbac:
+  create: true
+
+replicaCount: 1

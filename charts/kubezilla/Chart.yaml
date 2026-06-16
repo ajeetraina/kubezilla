@@ -1,0 +1,20 @@
+apiVersion: v2
+name: kubezilla
+description: The autonomous (and caged) Kubernetes SRE 🦖 — detect, diagnose, plan and remediate, with every action run inside a kernel-isolated Agent Sandbox.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/ajeetraina/kubezilla
+sources:
+  - https://github.com/ajeetraina/kubezilla
+keywords:
+  - kubernetes
+  - sre
+  - ai
+  - agent
+  - aiops
+  - remediation
+  - agent-sandbox
+maintainers:
+  - name: Ajeet Singh Raina
+    url: https://github.com/ajeetraina

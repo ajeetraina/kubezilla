@@ -1,0 +1,51 @@
+{{- if .Values.rbac.create }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "kubezilla.serviceAccountName" . }}
+  labels:
+    {{- include "kubezilla.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, events, nodes, configmaps, persistentvolumeclaims, endpoints]
+    verbs: [get, list, watch]
+  - apiGroups: ["apps"]
+    resources: [deployments, statefulsets, daemonsets, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: ["batch"]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: ["autoscaling"]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  - apiGroups: ["agents.kubezilla.dev"]
+    resources: [agents, incidents]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: ["agents.kubezilla.dev"]
+    resources: [agents/status, incidents/status]
+    verbs: [get, update, patch]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [create, delete, get]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: [roles, rolebindings]
+    verbs: [create, delete, get]
+  - apiGroups: ["agents.x-k8s.io"]
+    resources: [sandboxes]
+    verbs: [create, get, list, watch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "kubezilla.serviceAccountName" . }}
+  labels:
+    {{- include "kubezilla.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "kubezilla.serviceAccountName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "kubezilla.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
