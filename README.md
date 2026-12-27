@@ -6,13 +6,14 @@
 
 **Detect → Diagnose → Plan → Remediate → Verify.** Fully autonomous. Every action runs inside a kernel-isolated [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/) — never with cluster-admin on your nodes.
 
+[![Release](https://img.shields.io/github/v/release/ajeetraina/kubezilla)](https://github.com/ajeetraina/kubezilla/releases/latest)
 [![Go Report Card](https://goreportcard.com/badge/github.com/ajeetraina/kubezilla)](https://goreportcard.com/report/github.com/ajeetraina/kubezilla)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Go Reference](https://pkg.go.dev/badge/github.com/ajeetraina/kubezilla.svg)](https://pkg.go.dev/github.com/ajeetraina/kubezilla)
 [![CI](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml/badge.svg)](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/kubezilla)
 
-[Quickstart](#-quickstart) · [What it does](#-what-kubezilla-does) · [Architecture](docs/architecture.md) · [Safe Autonomy](docs/safe-autonomy.md) · [Roadmap](ROADMAP.md)
+[Quickstart](#-quickstart) · [What it does](#-what-kubezilla-does) · [Dashboard](#dashboard) · [Architecture](docs/architecture.md) · [Safe Autonomy](docs/safe-autonomy.md) · [Roadmap](ROADMAP.md)
 
 </div>
 
@@ -45,10 +46,18 @@ The thing standing in the way is **trust**. You do *not* want an LLM holding clu
 
 ## 🚀 Quickstart
 
-```bash
-# Install
-go install github.com/ajeetraina/kubezilla/cmd/kz@latest
+Install the `kz` CLI with Go:
 
+```bash
+go install github.com/ajeetraina/kubezilla/cmd/kz@latest
+kz version
+```
+
+Or download a prebuilt binary for Linux, macOS or Windows (amd64/arm64) from the **[latest release](https://github.com/ajeetraina/kubezilla/releases/latest)**, extract it, and put `kz` on your `PATH`.
+
+Then point it at your cluster and go:
+
+```bash
 # Point at your cluster + pick a model (Claude by default)
 export ANTHROPIC_API_KEY=sk-ant-...
 export KUBEZILLA_MODEL=claude-opus-4-8
@@ -66,6 +75,8 @@ kz agent run --namespace payments --autonomy assisted
 kz dashboard            # → http://127.0.0.1:7878
 ```
 
+<a id="dashboard"></a>
+
 ### 🖥️ KubeZilla Dashboard
 
 `kz dashboard` serves a web UI from the same binary — no plugins, no extra install:
@@ -76,7 +87,7 @@ kz dashboard            # → http://127.0.0.1:7878
 - **Findings** — KubeZilla's analyzers, with one-click **Diagnose with AI**.
 - **Audit** — every action taken from the dashboard.
 
-It uses your kubeconfig like `kubectl`, listens on loopback only, and is **read-only** unless you start it with `--enable-actions`.
+It uses your kubeconfig like `kubectl`, listens on `127.0.0.1:7878` by default (change it with `--addr`), and is **read-only** unless you start it with `--enable-actions` — every action is then recorded in the Audit view.
 
 Example:
 
