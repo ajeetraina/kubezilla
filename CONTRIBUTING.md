@@ -16,14 +16,14 @@ New contributors get a mentor on their first non-trivial PR. Just ask in the iss
 ```bash
 git clone https://github.com/ajeetraina/kubezilla
 cd kubezilla
-make build      # builds bin/kubezilla
+make build      # builds bin/kz
 make test       # runs unit tests
 make run        # runs analyze against your current kubecontext
 ```
 
 You'll want:
 - Go 1.26+
-- A cluster (`kind` is perfect — `kubezilla demo` will create a broken workload for you)
+- A cluster (`kind` is perfect — `kz demo` will create a broken workload for you)
 - An LLM key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) or a local Ollama for offline dev
 
 ## Adding an analyzer

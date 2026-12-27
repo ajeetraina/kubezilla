@@ -65,7 +65,7 @@ Every loop writes an immutable, replayable record (signals → hypothesis → pl
 
 ## Two ways to run it
 
-### CLI (`cmd/kubezilla`)
+### CLI (`cmd/kz`)
 The k8sgpt-style on-ramp. `analyze`, `diagnose`, `agent run`, `demo`. Uses your kubeconfig. Best for laptops, CI, and trying it in 60 seconds.
 
 ### Operator (`internal/controller`)
@@ -80,7 +80,7 @@ This makes KubeZilla **GitOps-native**: declare your SRE agents in Git, review r
 
 ```
 api/v1alpha1/        CRD types: Agent, Incident, RemediationPlan
-cmd/kubezilla/       cobra CLI
+cmd/kz/       cobra CLI
 internal/
   agent/             the observe→…→learn control loop + autonomy gate
   analyzer/          read-only analyzers producing Findings

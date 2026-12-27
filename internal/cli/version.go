@@ -13,7 +13,7 @@ func newVersionCommand() *cobra.Command {
 		Use:   "version",
 		Short: "Print the KubeZilla version",
 		RunE: func(_ *cobra.Command, _ []string) error {
-			fmt.Printf("kubezilla %s\n", version.Version)
+			fmt.Printf("kz (KubeZilla) %s\n", version.Version)
 			return nil
 		},
 	}

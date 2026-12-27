@@ -1,6 +1,6 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "v0.1.0-dev")
 LDFLAGS := -X github.com/ajeetraina/kubezilla/internal/version.Version=$(VERSION)
-BIN := bin/kubezilla
+BIN := bin/kz
 
 .PHONY: all
 all: tidy build test ## tidy, build and test
@@ -10,13 +10,13 @@ tidy: ## resolve dependencies
 	go mod tidy
 
 .PHONY: build
-build: ## build the kubezilla binary
+build: ## build the kz binary
 	@mkdir -p bin
-	go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/kubezilla
+	go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/kz
 
 .PHONY: install
 install: ## go install the CLI
-	go install -ldflags "$(LDFLAGS)" ./cmd/kubezilla
+	go install -ldflags "$(LDFLAGS)" ./cmd/kz
 
 .PHONY: test
 test: ## run unit tests

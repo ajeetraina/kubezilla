@@ -47,21 +47,36 @@ The thing standing in the way is **trust**. You do *not* want an LLM holding clu
 
 ```bash
 # Install
-go install github.com/ajeetraina/kubezilla/cmd/kubezilla@latest
+go install github.com/ajeetraina/kubezilla/cmd/kz@latest
 
 # Point at your cluster + pick a model (Claude by default)
 export ANTHROPIC_API_KEY=sk-ant-...
 export KUBEZILLA_MODEL=claude-opus-4-8
 
 # 1. Scan — a read-only diagnosis of your cluster
-kubezilla analyze
+kz analyze
 
 # 2. Let it propose a fix — dry-run, nothing touches the cluster yet
-kubezilla diagnose --namespace payments
+kz diagnose --namespace payments
 
 # 3. Full autonomous loop, sandboxed, with an approval gate before apply
-kubezilla agent run --namespace payments --autonomy assisted
+kz agent run --namespace payments --autonomy assisted
+
+# 4. Open the dashboard: Pods + AI agents in one place
+kz dashboard            # → http://127.0.0.1:7878
 ```
+
+### 🖥️ KubeZilla Dashboard
+
+`kz dashboard` serves a web UI from the same binary — no plugins, no extra install:
+
+- **Overview** — node, pod, agent and finding health at a glance, plus everything that needs attention.
+- **Pods** — every pod with status, restarts, node and **isolation level** (runc, gVisor, Kata, KVM microVMs); click one for live logs.
+- **Agents** — every [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/) running an AI agent, with readiness, isolation, its pod, and warnings for privileged or un-isolated sandboxes. Claims, templates and warm pools too.
+- **Findings** — KubeZilla's analyzers, with one-click **Diagnose with AI**.
+- **Audit** — every action taken from the dashboard.
+
+It uses your kubeconfig like `kubectl`, listens on loopback only, and is **read-only** unless you start it with `--enable-actions`.
 
 Example:
 
@@ -81,7 +96,7 @@ Example:
   Approve? [y/N]
 ```
 
-> Don't have a cluster? `kubezilla demo` spins up a broken workload in `kind` so you can watch KubeZilla fix it end-to-end.
+> Don't have a cluster? `kz demo` spins up a broken workload in `kind` so you can watch KubeZilla fix it end-to-end.
 
 ---
 

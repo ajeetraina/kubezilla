@@ -10,10 +10,16 @@ KubeZilla is built in the open and aims for **CNCF Sandbox** donation. Dates are
 - [x] Autonomy levels + policy-gate skeleton
 - [x] Agent Sandbox integration interface (graceful fallback)
 
+## Dashboard (`kz dashboard`)
+- [x] Embedded web UI: Overview, Pods (+ logs), Agents (Agent Sandbox), Findings + AI diagnosis, Audit
+- [ ] Route dashboard actions through typed, sandboxed remediation plans
+- [ ] Docker Sandboxes (`sbx`) microVM view inside sandbox pods
+- [ ] Multiple clusters via kubeconfig contexts
+
 ## v0.2 — "It acts (assisted)"
 - [ ] Ephemeral scoped ServiceAccount minting
 - [ ] End-to-end sandboxed apply for 5 starter strategies (probe fix, resource bump, restart, scale, image rollback)
-- [ ] `kubezilla demo` on `kind` (break → fix live)
+- [ ] `kz demo` on `kind` (break → fix live)
 - [ ] OPA/Rego policy engine wired in
 - [ ] Audit log (structured, replayable)
 

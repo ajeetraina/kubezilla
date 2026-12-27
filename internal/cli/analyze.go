@@ -43,7 +43,7 @@ func newAnalyzeCommand(gf *globalFlags) *cobra.Command {
 					fmt.Printf("     └─ %s\n", f.Message)
 				}
 			}
-			fmt.Printf("\n%d finding(s). Run `kubezilla diagnose` for AI root-cause analysis.\n", len(findings))
+			fmt.Printf("\n%d finding(s). Run `kz diagnose` for AI root-cause analysis.\n", len(findings))
 			return nil
 		},
 	}

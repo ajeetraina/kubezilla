@@ -2,6 +2,7 @@
 /bin/
 /dist/
 /kubezilla
+/kz
 *.exe
 *.test
 *.out

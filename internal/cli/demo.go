@@ -26,15 +26,15 @@ For now, reproduce the classic CrashLoopBackOff demo manually:
   kubectl apply -f https://raw.githubusercontent.com/ajeetraina/kubezilla/main/config/samples/broken-checkout.yaml
 
   # 3. Watch KubeZilla find it:
-  kubezilla analyze -n default
+  kz analyze -n default
 
   # 4. Get the AI root cause:
-  kubezilla diagnose -n default
+  kz diagnose -n default
 
   # 5. Run the agent (assisted):
-  kubezilla agent run -n default --autonomy assisted
+  kz agent run -n default --autonomy assisted
 
-See ROADMAP.md for the one-command "kubezilla demo" coming in v0.2.
+See ROADMAP.md for the one-command "kz demo" coming in v0.2.
 `)
 			return nil
 		},

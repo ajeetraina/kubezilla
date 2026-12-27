@@ -11,7 +11,7 @@ Please **do not** open a public issue for security vulnerabilities.
 Email **security@kubezilla.dev** with:
 - a description of the issue,
 - steps to reproduce,
-- the affected version (`kubezilla version`),
+- the affected version (`kz version`),
 - impact assessment if you have one.
 
 We aim to acknowledge within 48 hours and to ship a fix or mitigation promptly,

@@ -1,4 +1,4 @@
-// Command kubezilla is the CLI for the autonomous (and caged) Kubernetes SRE.
+// Command kz is the KubeZilla CLI for the autonomous (and caged) Kubernetes SRE.
 package main
 
 import (

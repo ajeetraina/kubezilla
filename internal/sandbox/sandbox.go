@@ -11,6 +11,7 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/ajeetraina/kubezilla/internal/remediation"
 
@@ -48,13 +49,26 @@ func DefaultConfig() Config {
 	}
 }
 
-// sandboxGVR is the Agent Sandbox custom resource. The group/version is
-// overridable because the SIG API is still stabilizing; this default matches
-// the kubernetes-sigs/agent-sandbox convention.
-var sandboxGVR = schema.GroupVersionResource{
-	Group:    "agents.x-k8s.io",
-	Version:  "v1alpha1",
-	Resource: "sandboxes",
+// sandboxGroup is the Agent Sandbox API group. The version is resolved at
+// runtime: the SIG API moved from v1alpha1 to v1beta1 and clusters serve one
+// or the other, so the newest served version wins.
+const sandboxGroup = "agents.x-k8s.io"
+
+var sandboxVersions = []string{"v1beta1", "v1alpha1"}
+
+func sandboxGVR(version string) schema.GroupVersionResource {
+	return schema.GroupVersionResource{Group: sandboxGroup, Version: version, Resource: "sandboxes"}
+}
+
+// ServedVersion returns the newest Agent Sandbox API version the cluster
+// serves, or "" when Agent Sandbox is not installed.
+func ServedVersion(ctx context.Context, dyn dynamic.Interface) string {
+	for _, v := range sandboxVersions {
+		if _, err := dyn.Resource(sandboxGVR(v)).Namespace("").List(ctx, listOneOpts()); err == nil {
+			return v
+		}
+	}
+	return ""
 }
 
 // Result reports the outcome of a sandboxed execution.
@@ -73,23 +87,23 @@ type Executor interface {
 
 // Available reports whether the Agent Sandbox CRD is served by the cluster.
 func Available(ctx context.Context, dyn dynamic.Interface) bool {
-	_, err := dyn.Resource(sandboxGVR).Namespace("").List(ctx, listOneOpts())
-	return err == nil
+	return ServedVersion(ctx, dyn) != ""
 }
 
 // NewExecutor returns the strongest available executor: a real Agent Sandbox
 // when the CRD is present, otherwise the LocalExecutor with a clear warning.
 func NewExecutor(ctx context.Context, dyn dynamic.Interface, cfg Config) Executor {
-	if Available(ctx, dyn) {
-		return &SandboxExecutor{dyn: dyn, cfg: cfg}
+	if v := ServedVersion(ctx, dyn); v != "" {
+		return &SandboxExecutor{dyn: dyn, cfg: cfg, version: v}
 	}
 	return &LocalExecutor{}
 }
 
 // SandboxExecutor runs the plan inside an Agent Sandbox custom resource.
 type SandboxExecutor struct {
-	dyn dynamic.Interface
-	cfg Config
+	dyn     dynamic.Interface
+	cfg     Config
+	version string // served Agent Sandbox API version
 }
 
 // Execute creates a Sandbox object that carries the plan and the scoped token.
@@ -100,8 +114,8 @@ func (e *SandboxExecutor) Execute(ctx context.Context, plan *remediation.Plan, t
 	if err := plan.Validate(); err != nil {
 		return nil, fmt.Errorf("refusing to execute invalid plan: %w", err)
 	}
-	obj := e.buildSandbox(plan, token)
-	created, err := e.dyn.Resource(sandboxGVR).Namespace(e.cfg.Namespace).Create(ctx, obj, createOpts())
+	obj := e.buildSandbox(plan, token, time.Now())
+	created, err := e.dyn.Resource(sandboxGVR(e.version)).Namespace(e.cfg.Namespace).Create(ctx, obj, createOpts())
 	if err != nil {
 		return nil, fmt.Errorf("create Sandbox: %w", err)
 	}
@@ -113,33 +127,52 @@ func (e *SandboxExecutor) Execute(ctx context.Context, plan *remediation.Plan, t
 	}, nil
 }
 
-// buildSandbox renders the Agent Sandbox custom resource for a plan.
-func (e *SandboxExecutor) buildSandbox(plan *remediation.Plan, token string) *unstructured.Unstructured {
+// buildSandbox renders the Agent Sandbox custom resource for a plan. Both
+// v1alpha1 and v1beta1 require spec.podTemplate; kernel isolation comes from
+// the pod's runtimeClassName (gVisor or Kata).
+func (e *SandboxExecutor) buildSandbox(plan *remediation.Plan, token string, now time.Time) *unstructured.Unstructured {
 	name := fmt.Sprintf("kz-remediation-%s", shortHash(plan.Summary))
+	labels := map[string]interface{}{
+		"app.kubernetes.io/managed-by": "kubezilla",
+		"kubezilla.dev/purpose":        "remediation",
+	}
+	spec := map[string]interface{}{
+		"podTemplate": map[string]interface{}{
+			"metadata": map[string]interface{}{"labels": labels},
+			"spec": map[string]interface{}{
+				"runtimeClassName": string(e.cfg.Runtime),
+				"restartPolicy":    "Never",
+				// The executor authenticates only with the scoped token below.
+				"automountServiceAccountToken": false,
+				"containers": []interface{}{
+					map[string]interface{}{
+						"name":  "executor",
+						"image": e.cfg.Image,
+						"env": []interface{}{
+							map[string]interface{}{"name": "KUBEZILLA_PLAN_SUMMARY", "value": plan.Summary},
+							// The scoped, short-TTL token is the only credential the
+							// sandbox ever sees — never KubeZilla's own.
+							map[string]interface{}{"name": "KUBEZILLA_SCOPED_TOKEN", "value": token},
+						},
+					},
+				},
+			},
+		},
+	}
+	// v1beta1 can expire the sandbox itself, so it never outlives its token.
+	if e.version == "v1beta1" && e.cfg.TTLSeconds > 0 {
+		spec["shutdownTime"] = now.Add(time.Duration(e.cfg.TTLSeconds) * time.Second).UTC().Format(time.RFC3339)
+		spec["shutdownPolicy"] = "Delete"
+	}
 	return &unstructured.Unstructured{Object: map[string]interface{}{
-		"apiVersion": sandboxGVR.Group + "/" + sandboxGVR.Version,
+		"apiVersion": sandboxGroup + "/" + e.version,
 		"kind":       "Sandbox",
 		"metadata": map[string]interface{}{
 			"name":      name,
 			"namespace": e.cfg.Namespace,
-			"labels": map[string]interface{}{
-				"app.kubernetes.io/managed-by": "kubezilla",
-				"kubezilla.dev/purpose":        "remediation",
-			},
+			"labels":    labels,
 		},
-		"spec": map[string]interface{}{
-			"runtime":    string(e.cfg.Runtime),
-			"ttlSeconds": int64(e.cfg.TTLSeconds),
-			"container": map[string]interface{}{
-				"image": e.cfg.Image,
-				"env": []interface{}{
-					map[string]interface{}{"name": "KUBEZILLA_PLAN_SUMMARY", "value": plan.Summary},
-					// The scoped, short-TTL token is the only credential the
-					// sandbox ever sees — never KubeZilla's own.
-					map[string]interface{}{"name": "KUBEZILLA_SCOPED_TOKEN", "value": token},
-				},
-			},
-		},
+		"spec": spec,
 	}}
 }
 

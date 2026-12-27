@@ -1,4 +1,4 @@
-// Package cli wires the cobra command tree for the kubezilla binary.
+// Package cli wires the cobra command tree for the kz binary.
 package cli
 
 import (
@@ -15,21 +15,22 @@ type globalFlags struct {
 	provider   string
 }
 
-// NewRootCommand builds the root `kubezilla` command and its subcommands.
+// NewRootCommand builds the root `kz` command and its subcommands.
 func NewRootCommand() *cobra.Command {
 	gf := &globalFlags{}
 
 	root := &cobra.Command{
-		Use:   "kubezilla",
+		Use:   "kz",
 		Short: "KubeZilla 🦖 — the autonomous (and caged) Kubernetes SRE",
 		Long: version.Banner + `
 KubeZilla detects, diagnoses, plans and remediates Kubernetes problems
 autonomously — running every action inside a kernel-isolated Agent Sandbox.
 
 Start with:
-  kubezilla analyze            # read-only scan (like k8sgpt)
-  kubezilla diagnose -n ns     # AI root-cause analysis
-  kubezilla agent run -n ns    # the full, sandboxed loop`,
+  kz analyze            # read-only scan (like k8sgpt)
+  kz diagnose -n ns     # AI root-cause analysis
+  kz agent run -n ns    # the full, sandboxed loop
+  kz dashboard          # Pods + AI agents in one web UI`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -44,6 +45,7 @@ Start with:
 		newAnalyzeCommand(gf),
 		newDiagnoseCommand(gf),
 		newAgentCommand(gf),
+		newDashboardCommand(gf),
 		newDemoCommand(),
 	)
 	return root

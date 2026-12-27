@@ -48,7 +48,7 @@ func newDiagnoseCommand(gf *globalFlags) *cobra.Command {
 				fmt.Printf("  Root cause: %s\n", d.RootCause)
 				fmt.Printf("  Confidence: %.0f%%\n", d.Confidence*100)
 			}
-			fmt.Printf("\nRun `kubezilla agent run` to let KubeZilla propose and apply a sandboxed fix.\n")
+			fmt.Printf("\nRun `kz agent run` to let KubeZilla propose and apply a sandboxed fix.\n")
 			return nil
 		},
 	}

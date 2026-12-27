@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KubeZilla Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">🦖</span> KubeZilla <span class="muted">Dashboard</span></div>
+    <div class="cluster" id="cluster">connecting…</div>
+    <div class="controls">
+      <label>Namespace
+        <select id="ns"><option value="">All namespaces</option></select>
+      </label>
+      <label class="toggle"><input type="checkbox" id="auto" checked> Auto-refresh</label>
+      <button id="refresh" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="overview" class="active" type="button">Overview</button>
+    <button data-tab="pods" type="button">Pods</button>
+    <button data-tab="agents" type="button">Agents</button>
+    <button data-tab="findings" type="button">Findings</button>
+    <button data-tab="audit" type="button">Audit</button>
+  </nav>
+
+  <main>
+    <section id="overview" class="view active"></section>
+
+    <section id="pods" class="view">
+      <div class="toolbar">
+        <input id="podFilter" type="search" placeholder="Filter pods by name, namespace, status or node">
+        <label class="toggle"><input type="checkbox" id="podProblems"> Only problems</label>
+        <label class="toggle"><input type="checkbox" id="podAgents"> Only agent pods</label>
+      </div>
+      <div id="podTable"></div>
+    </section>
+
+    <section id="agents" class="view"></section>
+
+    <section id="findings" class="view">
+      <div class="toolbar">
+        <button id="diagnose" type="button" class="primary">Diagnose with AI</button>
+        <span class="muted" id="diagnoseHint">Sends a summary of the findings below to your configured model. Read-only.</span>
+      </div>
+      <div id="diagnosis"></div>
+      <div id="findingTable"></div>
+    </section>
+
+    <section id="audit" class="view"></section>
+  </main>
+
+  <aside id="drawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <h2 id="drawerTitle"></h2>
+      <button id="drawerClose" type="button" aria-label="Close">✕</button>
+    </div>
+    <div id="drawerBody"></div>
+  </aside>
+
+  <script src="app.js"></script>
+</body>
+</html>
