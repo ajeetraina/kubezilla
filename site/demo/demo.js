@@ -1,0 +1,212 @@
+// KubeZilla static demo: answers the dashboard's API from recorded fixtures so
+// the real UI (app.js, unchanged) runs without a cluster. Loaded before app.js.
+"use strict";
+(() => {
+  const realFetch = window.fetch.bind(window);
+  const fixtures = realFetch("demo/fixtures.json").then((r) => r.json());
+  const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
+  const text = (v) => new Response(v, { status: 200, headers: { "Content-Type": "text/plain" } });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const state = { phase: "before", audit: [], fix: null, llm: null };
+  const audit = (action, target) => state.audit.unshift({ time: new Date().toISOString(), action, target, result: "ok" });
+  const snap = (F, key) => F[state.phase][key];
+
+  function metrics(F) {
+    // metrics-server data is synthesized for the demo; everything else is recorded.
+    const pods = snap(F, "/api/pods") || [];
+    const nodes = (snap(F, "/api/topology")?.nodes || []).filter((n) => n.kind === "Node");
+    const seed = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7);
+    return {
+      available: true,
+      nodes: nodes.map((n, i) => {
+        const cpu = 380 + (seed(n.name) % 600), mem = (1.4 + (seed(n.name) % 9) / 10) * 2 ** 30;
+        return { name: n.name, cpuMilli: cpu, memoryBytes: mem, cpuCapMilli: 4000, memoryCapBytes: 8 * 2 ** 30,
+          cpuPct: (100 * cpu) / 4000, memPct: (100 * mem) / (8 * 2 ** 30) + i * 3 };
+      }),
+      pods: pods.map((p) => ({ namespace: p.namespace, name: p.name,
+        cpuMilli: p.name.startsWith("checkout") && state.phase === "before" ? 2 : 3 + (seed(p.name) % 60),
+        memoryBytes: (8 + (seed(p.name) % 90)) * 2 ** 20 })).sort((a, b) => b.cpuMilli - a.cpuMilli),
+    };
+  }
+
+  function fixStatus(F) {
+    const f = state.fix;
+    const rec = F.fix.final.events;
+    const t0 = new Date(rec[0].time).getTime();
+    // Replay the real timeline, with the 30s stability wait compressed to ~6s.
+    const offsets = rec.map((e) => Math.min((new Date(e.time).getTime() - t0) / 5, 7000));
+    const elapsed = Date.now() - f.started;
+    // Shift the recorded "token expires HH:MM:SS" to match the replay.
+    const expires = new Date(f.started + 10 * 60 * 1000).toTimeString().slice(0, 8);
+    const shown = rec.filter((_, i) => offsets[i] <= elapsed).map((e, i) => ({
+      ...e, time: new Date(f.started + offsets[i]).toISOString(),
+      message: e.message.replace(/token expires \d\d:\d\d:\d\d/, `token expires ${expires}`),
+    }));
+    const done = shown.length === rec.length;
+    if (done && state.phase === "before") {
+      state.phase = "after";
+      audit(`Fix:${f.job.strategy}→verified`, `deployments ${f.job.namespace}/${f.job.deployment}`);
+    }
+    return { ...f.job, state: done ? F.fix.final.state : "running", events: shown };
+  }
+
+  function chatReply(rec, msgs, who) {
+    const last = msgs[msgs.length - 1].content.trim();
+    const hit = rec && (rec[last] || Object.entries(rec).find(([k]) => k.toLowerCase() === last.toLowerCase())?.[1]);
+    if (hit) return hit;
+    const any = rec && Object.values(rec)[0];
+    return {
+      reply: `*This is the static demo, so I can only replay recorded answers. Try one of the suggestions — or install \`kz\` and ask ${who} anything with your own model.*\n\n${any ? "Here's what I said when asked something similar:\n\n" + any.reply : ""}`,
+      model: any?.model || "demo", latencyMs: 0, contextBytes: any?.contextBytes || 0,
+    };
+  }
+
+  function applyYAML(body) {
+    const docs = body.yaml.split(/^---\s*$/m).filter((d) => /kind:/.test(d));
+    const results = docs.map((d) => ({
+      kind: (d.match(/^kind:\s*(\S+)/m) || [])[1] || "?",
+      name: (d.match(/^\s{2}name:\s*(\S+)/m) || [])[1] || "?",
+      namespace: (d.match(/^\s{2}namespace:\s*(\S+)/m) || [])[1] || body.namespace || "",
+      result: "created",
+    }));
+    if (!body.dryRun) results.forEach((r) => audit("Apply (demo — nothing saved)", `${r.kind} ${r.namespace}/${r.name}`));
+    return { dryRun: body.dryRun, results };
+  }
+
+  async function route(F, method, url, body) {
+    const u = new URL(url, location.href);
+    const p = u.pathname.replace(/^.*?\/api\//, "/api/");
+    const qp = Object.fromEntries(u.searchParams);
+    let m;
+    if (method === "GET") {
+      if (p === "/api/config") return json({ ...F.config, enableActions: true, version: F.config.version + " · demo" });
+      if (p === "/api/namespaces") return json(F.namespaces);
+      if (p === "/api/kinds") return json(F.kinds);
+      if (p === "/api/metrics") return json(metrics(F));
+      if (p === "/api/audit") return json(state.audit);
+      if (p === "/api/llm/presets") return json(F.presets);
+      if (p === "/api/llm/settings") return json(state.llm || F.settings);
+      if (["/api/overview", "/api/pods", "/api/agents", "/api/findings", "/api/events", "/api/topology"].includes(p)) return json(snap(F, p));
+      if (p === "/api/resources") return json(snap(F, `/api/resources?group=${qp.group || ""}&version=${qp.version}&resource=${qp.resource}`) || []);
+      if (p === "/api/resource/yaml") {
+        const k = `/api/resource/yaml?group=${qp.group || ""}&version=${qp.version}&resource=${qp.resource}&name=${qp.name}`;
+        return text(snap(F, qp.clean === "true" ? k + "&clean=true" : k) || F.before[k] || `# ${qp.name}: not recorded in the demo`);
+      }
+      if ((m = p.match(/^\/api\/pods\/[^/]+\/([^/]+)\/logs$/))) {
+        const pod = (snap(F, "/api/pods") || []).find((x) => x.name === m[1]) || F.before["/api/pods"].find((x) => x.name === m[1]);
+        const c = qp.container || pod?.containers?.[0];
+        return text(snap(F, `/api/logs/${m[1]}/${c}/${qp.previous === "true"}`) ?? F.before[`/api/logs/${m[1]}/${c}/${qp.previous === "true"}`] ?? "(no logs recorded)");
+      }
+      if ((m = p.match(/^\/api\/fix\/([^/]+)$/))) return json(fixStatus(F));
+    }
+    if (method === "POST") {
+      if ((m = p.match(/^\/api\/pods\/[^/]+\/([^/]+)\/chat$/))) {
+        await sleep(900);
+        return json(chatReply(F.chat[m[1]] || F.chat[Object.keys(F.chat).find((k) => k.split("-")[0] === m[1].split("-")[0])], body.messages, m[1]));
+      }
+      if (p === "/api/chat") { await sleep(900); return json(chatReply(F.clusterChat, body.messages, "the cluster")); }
+      if (p === "/api/diagnose") { await sleep(800); return json(F.diagnose); }
+      if (p === "/api/fix/plan") {
+        const target = body.name || "";
+        if (state.phase === "before" && (target.startsWith("checkout") || target === F.fix.plan.deployment)) {
+          return json({ ...F.fix.plan, id: "demo-" + Date.now(), created: new Date().toISOString(), state: "planned", events: [] });
+        }
+        return json({ plan: null, reason: state.phase === "after" ? "Nothing left to fix here — the checkout fix already verified. 🦖" : "No safe automatic fix matches this workload. Ask the pod in Chat for next steps." });
+      }
+      if ((m = p.match(/^\/api\/fix\/([^/]+)\/apply$/))) {
+        state.fix = { job: { ...F.fix.plan, id: m[1] }, started: Date.now() };
+        return json(fixStatus(F));
+      }
+      if (p === "/api/apply") return json(applyYAML(body));
+      if (p === "/api/namespaces") { audit("CreateNamespace (demo)", body.name); return json({ result: "created" }); }
+      if ((m = p.match(/^\/api\/workloads\/([^/]+)\/([^/]+)\/([^/]+)\/(scale|restart)$/))) {
+        audit(`${m[4] === "scale" ? "Scale→" + body.replicas : "RolloutRestart"} (demo)`, `${m[1]} ${m[2]}/${m[3]}`);
+        return json({ result: m[4] === "scale" ? "scaled" : "restarted" });
+      }
+      if (p === "/api/resource/delete" || /\/delete$/.test(p)) { audit("Delete (demo — nothing deleted)", qp.name || p.split("/").slice(-2, -1)[0]); return json({ result: "deleted" }); }
+      if (p === "/api/llm/settings") {
+        state.llm = body.reset ? null : { configured: true, source: "dashboard", ...body, hasKey: !!body.apiKey, keyHint: body.apiKey ? "••••" + body.apiKey.slice(-4) : "", apiKey: undefined };
+        return json(state.llm || F.settings);
+      }
+      if (p === "/api/llm/test") { await sleep(600); return json({ provider: "demo", model: (state.llm || F.settings).model || "demo", reply: "Hello from the KubeZilla demo! 🦖", latencyMs: 600 }); }
+      if (p === "/api/llm/models") return json([F.settings.model || "docker.io/ai/qwen3:8B-Q4_K_M", "docker.io/ai/llama3.2:3B-Q4_K_M", "docker.io/ai/gemma3:latest"]);
+    }
+    return json({ error: "not available in the demo" }, 404);
+  }
+
+  window.fetch = async (input, init = {}) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (!/\/api\//.test(url)) return realFetch(input, init);
+    const F = await fixtures;
+    let body = {};
+    try { body = init.body ? JSON.parse(init.body) : {}; } catch (_) { /* not JSON */ }
+    return route(F, (init.method || "GET").toUpperCase(), url, body);
+  };
+
+  // ---- simulated shell for the Terminal tab ----
+  class DemoSocket {
+    constructor(url) {
+      this.readyState = 0;
+      this.binaryType = "arraybuffer";
+      const m = new URL(url.replace(/^ws/, "http")).pathname.match(/\/api\/pods\/([^/]+)\/([^/]+)\/exec/);
+      this.ns = m ? decodeURIComponent(m[1]) : "shop";
+      this.pod = m ? decodeURIComponent(m[2]) : "pod";
+      this.line = "";
+      setTimeout(() => {
+        this.readyState = 1;
+        this.onopen && this.onopen();
+        this.out(`\x1b[90m# Simulated shell — this is the static demo. Install kz for a real terminal into your pods.\x1b[0m\r\n# Try: ls, hostname, ps, env, cat /etc/os-release, help\r\n`);
+        this.prompt();
+      }, 300);
+    }
+    out(s) { this.onmessage && this.onmessage({ data: s }); }
+    prompt() { this.out(`\x1b[1;32mroot@${this.pod}\x1b[0m:/# `); }
+    send(raw) {
+      const msg = JSON.parse(raw);
+      if (msg.type !== "stdin") return;
+      for (const ch of msg.data) {
+        if (ch === "\r") { this.out("\r\n"); this.run(this.line.trim()); this.line = ""; }
+        else if (ch === "\x7f") { if (this.line) { this.line = this.line.slice(0, -1); this.out("\b \b"); } }
+        else if (ch >= " ") { this.line += ch; this.out(ch); }
+      }
+    }
+    run(cmd) {
+      const agent = this.pod.startsWith("research-agent");
+      const replies = {
+        "": "",
+        help: "Commands in the demo shell: ls, pwd, hostname, whoami, ps, env, uname -a, cat /etc/os-release, python3 --version, exit",
+        ls: "bin   boot  dev  etc  home  lib  media  mnt  opt  proc  root  run  sbin  srv  sys  tmp  usr  var",
+        pwd: "/", hostname: this.pod, whoami: "root",
+        ps: agent ? "PID   USER     COMMAND\n    1 root     sleep infinity\n   14 root     bash" : "PID   USER     COMMAND\n    1 root     /app\n   12 root     sh",
+        env: `HOSTNAME=${this.pod}\nKUBERNETES_SERVICE_HOST=10.96.0.1\nKUBERNETES_SERVICE_PORT=443\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`,
+        "uname -a": `Linux ${this.pod} 6.10.14-linuxkit #1 SMP aarch64 GNU/Linux`,
+        "cat /etc/os-release": agent ? 'PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\nNAME="Debian GNU/Linux"' : 'NAME="Alpine Linux"\nPRETTY_NAME="Alpine Linux v3.20"',
+        "python3 --version": agent ? "Python 3.12.16" : "sh: python3: not found",
+      };
+      if (cmd === "exit") { this.out("logout\r\n"); this.close(); return; }
+      const r = cmd in replies ? replies[cmd] : `sh: ${cmd.split(" ")[0]}: not available in the demo shell (type help)`;
+      if (r) this.out(r.replace(/\n/g, "\r\n") + "\r\n");
+      this.prompt();
+    }
+    close() {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      this.onclose && this.onclose({ reason: "demo session ended" });
+    }
+  }
+  const RealWS = window.WebSocket;
+  window.WebSocket = function (url, ...rest) {
+    return /\/api\/pods\/.+\/exec/.test(url) ? new DemoSocket(url) : new RealWS(url, ...rest);
+  };
+
+  // ---- banner ----
+  document.addEventListener("DOMContentLoaded", () => {
+    const bar = document.createElement("div");
+    bar.className = "demo-banner";
+    bar.innerHTML = `<span><strong>🦖 Live demo</strong> · recorded from a real cluster · try <b>🛠 Fix it</b> on the failing checkout pod</span>
+      <code title="Install kz">curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | sh</code>
+      <a href="https://github.com/ajeetraina/kubezilla" target="_blank" rel="noopener">GitHub ↗</a>`;
+    document.body.prepend(bar);
+  });
+})();

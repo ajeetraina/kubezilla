@@ -1,0 +1,10 @@
+/* Static-demo additions: a banner above the real dashboard. */
+body { display: flex; flex-direction: column; height: 100vh; }
+.app { height: auto; flex: 1; min-height: 0; }
+.demo-banner {
+  flex: none; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; justify-content: center;
+  padding: 6px 16px; font-size: 12.5px; text-align: center;
+  background: linear-gradient(90deg, #14532d, #155e75); color: #ecfdf5; border-bottom: 1px solid #166534;
+}
+.demo-banner code { background: rgba(0,0,0,.35); padding: 2px 8px; border-radius: 6px; user-select: all; }
+.demo-banner a { color: #a7f3d0; font-weight: 600; }

@@ -27,3 +27,4 @@ kubeconfig
 # Coverage
 coverage.txt
 cover.out
+_site/
