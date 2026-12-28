@@ -21,9 +21,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -123,14 +121,15 @@ func runDemo(ctx context.Context, gf *globalFlags, ns string, yes, keep bool) (e
 
 	// ── 4. Plan ───────────────────────────────────────────────────────────
 	step(4, "Compiling a typed remediation plan")
-	dep, err := typed.AppsV1().Deployments(ns).Get(ctx, demoDeployment, metav1.GetOptions{})
+	w, err := remediation.LoadWorkload(ctx, typed, ns, demoDeployment)
 	if err != nil {
 		return err
 	}
-	plan, ok := remediation.ProbePortMismatch(dep)
+	plan, strategy, ok := remediation.PlanFor(w)
 	if !ok {
 		return errors.New("no remediation strategy matched — the demo workload is not in the expected state")
 	}
+	fmt.Printf("   strategy: %s\n", strategy)
 	printPlan(plan)
 
 	// ── 5. Gate ───────────────────────────────────────────────────────────
@@ -141,51 +140,25 @@ func runDemo(ctx context.Context, gf *globalFlags, ns string, yes, keep bool) (e
 	}
 	fmt.Println("   ✅ approved")
 
-	// ── 6. Act ────────────────────────────────────────────────────────────
+	// ── 6–7. Act and verify ──────────────────────────────────────────────
 	step(6, "Applying with ephemeral, least-privilege credentials")
-	creds, err := sandbox.MintScoped(ctx, typed, clients.Config, ns, planRBAC(plan), 10*time.Minute)
-	if err != nil {
-		return fmt.Errorf("mint scoped credentials: %w", err)
-	}
-	defer func() {
-		cctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if rerr := creds.Revoke(cctx); rerr == nil {
-			fmt.Printf("   🔑 ServiceAccount %s revoked\n", creds.ServiceAccount)
-		}
-	}()
-	fmt.Printf("   🔑 ServiceAccount %s — may only %s deployments/%s (token expires %s)\n",
-		creds.ServiceAccount, strings.Join(plan.Actions[0].RBAC.Verbs, "+"), demoDeployment, creds.ExpiresAt.Local().Format("15:04:05"))
-	scopedDyn, err := dynamic.NewForConfig(creds.Config)
-	if err != nil {
-		return err
-	}
 	if sandbox.Available(ctx, clients.Dynamic) {
 		fmt.Println("   🔒 Agent Sandbox is installed; this demo applies from the CLI with the scoped token (in-sandbox executor: see ROADMAP.md)")
 	}
-	for _, a := range plan.Actions {
-		if err := remediation.Apply(ctx, scopedDyn, a); err != nil {
-			return fmt.Errorf("apply %s: %w", a.Type, err)
+	icons := map[string]string{"mint": "🔑", "apply": "✏️ ", "scope": "🛡️ ", "verify": "🔎", "rollback": "↩️ ", "revoke": "🔑", "done": "✅", "error": "❌"}
+	outcome, err := sandbox.Run(ctx, clients, plan, sandbox.RunOptions{}, func(e sandbox.Event) {
+		if e.Kind == "verify" && e.OK {
+			step(7, "Verifying: rollout complete and pods stable for 30s")
 		}
-		fmt.Printf("   ✏️  %s\n", a.Explain)
-	}
-	if err := proveScoped(ctx, scopedDyn, ns); err != nil {
-		return err
-	}
-
-	// ── 7. Verify ─────────────────────────────────────────────────────────
-	step(7, "Verifying: rollout complete and pods stable for 30s")
-	timeout := time.Duration(plan.Verify.TimeoutSeconds) * time.Second
-	if verr := remediation.WaitRolloutHealthy(ctx, typed, ns, demoDeployment, timeout, 30*time.Second); verr != nil {
-		fmt.Printf("   ❌ verify failed: %v\n   ↩️  rolling back\n", verr)
-		for i := len(plan.Actions) - 1; i >= 0; i-- {
-			if rerr := remediation.Apply(context.Background(), scopedDyn, *plan.Actions[i].Rollback); rerr != nil {
-				return fmt.Errorf("verify failed (%v) and rollback failed: %w", verr, rerr)
-			}
+		icon := icons[e.Kind]
+		if !e.OK {
+			icon = "❌"
 		}
-		return fmt.Errorf("remediation rolled back: %w", verr)
+		fmt.Printf("   %s %s\n", icon, e.Message)
+	})
+	if outcome != sandbox.OutcomeVerified {
+		return fmt.Errorf("remediation %s: %w", outcome, err)
 	}
-	fmt.Println("   ✅ deployment healthy, no restarts")
 
 	// ── 8. Re-scan ────────────────────────────────────────────────────────
 	step(8, "Re-scanning the namespace")
@@ -287,30 +260,6 @@ func printPlan(p *remediation.Plan) {
 	}
 }
 
-func planRBAC(p *remediation.Plan) []remediation.RBAC {
-	var rules []remediation.RBAC
-	for _, a := range p.Actions {
-		rules = append(rules, a.RBAC)
-	}
-	return rules
-}
-
-// proveScoped shows that the scoped token really is scoped: it must not be
-// able to read anything the plan did not ask for.
-func proveScoped(ctx context.Context, dyn dynamic.Interface, ns string) error {
-	gvr := podsGVR
-	_, err := dyn.Resource(gvr).Namespace(ns).List(ctx, metav1.ListOptions{Limit: 1})
-	switch {
-	case apierrors.IsForbidden(err):
-		fmt.Println("   🛡️  same token tried to list pods → Forbidden (least privilege holds)")
-		return nil
-	case err == nil:
-		return errors.New("scoped token could list pods — refusing to continue: RBAC is broader than the plan declared")
-	default:
-		return fmt.Errorf("least-privilege check: %w", err)
-	}
-}
-
 // liveFindings drops findings about pods that are already gone (the old,
 // crash-looping replica may linger in events for a while).
 func liveFindings(ctx context.Context, client kubernetesInterface, ns string, findings []analyzer.Finding) []analyzer.Finding {
@@ -362,5 +311,3 @@ func oneLine(s string) string {
 }
 
 type kubernetesInterface = kubernetes.Interface
-
-var podsGVR = schema.GroupVersionResource{Version: "v1", Resource: "pods"}

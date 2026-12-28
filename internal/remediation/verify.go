@@ -20,7 +20,13 @@ func WaitRolloutHealthy(ctx context.Context, client kubernetes.Interface, namesp
 
 	var baseline map[string]int32
 	var since time.Time
+	started := time.Now().Add(-5 * time.Second)
 	for {
+		// Fail fast: a pod created by this rollout that already restarted
+		// (OOMKilled, crash, failing probe) will not get healthier by waiting.
+		if why := newPodFailing(ctx, client, namespace, name, started); why != "" {
+			return fmt.Errorf("%s/%s is not healthy after the change: %s", namespace, name, why)
+		}
 		ok, restarts, err := rolloutState(ctx, client, namespace, name)
 		switch {
 		case err != nil:
@@ -83,6 +89,41 @@ func rolloutState(ctx context.Context, client kubernetes.Interface, namespace, n
 		restarts[p.Name] = n
 	}
 	return len(restarts) == int(want), restarts, nil
+}
+
+// newPodFailing reports a pod of the Deployment, created after since, that has
+// restarted or is stuck pulling its image.
+func newPodFailing(ctx context.Context, client kubernetes.Interface, namespace, name string, since time.Time) string {
+	dep, err := client.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return ""
+	}
+	sel, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
+	if err != nil {
+		return ""
+	}
+	pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: sel.String()})
+	if err != nil {
+		return ""
+	}
+	for _, p := range pods.Items {
+		if p.CreationTimestamp.Time.Before(since) || p.DeletionTimestamp != nil {
+			continue
+		}
+		for _, cs := range p.Status.ContainerStatuses {
+			if cs.RestartCount > 0 {
+				reason := "restarted"
+				if t := cs.LastTerminationState.Terminated; t != nil && t.Reason != "" {
+					reason = t.Reason
+				}
+				return fmt.Sprintf("new pod %s container %s %s (%d restarts)", p.Name, cs.Name, reason, cs.RestartCount)
+			}
+			if w := cs.State.Waiting; w != nil && (w.Reason == "ImagePullBackOff" || w.Reason == "ErrImagePull" || w.Reason == "CreateContainerConfigError") {
+				return fmt.Sprintf("new pod %s container %s %s", p.Name, cs.Name, w.Reason)
+			}
+		}
+	}
+	return ""
 }
 
 func podReady(p *corev1.Pod) bool {

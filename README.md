@@ -2,7 +2,7 @@
 
 # KubeZilla 🦖
 
-**An AI SRE for Kubernetes that finds what's broken, fixes it inside a sandbox, and proves the fix worked — from one `kz` binary.**
+**An AI SRE for Kubernetes that finds what's broken, fixes it with least-privilege, short-lived credentials, and rolls back if the fix doesn't hold — all from one `kz` binary.**
 
 [![Release](https://img.shields.io/github/v/release/ajeetraina/kubezilla)](https://github.com/ajeetraina/kubezilla/releases/latest)
 [![CI](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml/badge.svg)](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml)
@@ -18,9 +18,16 @@
 
 ## 🖥️ The dashboard
 
-`kz dashboard` opens a control plane for your cluster in the browser: manage anything, shell into any container, and **talk to your pods** with the model of your choice. No Electron, no login, nothing to install in the cluster.
+`kz dashboard` opens a control plane for your cluster in the browser: **fix** what's broken with one reviewed click, manage anything, shell into any container, and **talk to your pods** with the model of your choice. No Electron, no login, nothing to install in the cluster.
 
 <table>
+  <tr>
+    <td colspan="2" valign="top">
+      <a href="assets/dashboard/fix-it.jpg"><img src="assets/dashboard/fix-it.jpg" alt="Fix it"></a>
+      <h3>🛠 Fix it</h3>
+      One click on a finding compiles a typed plan — the exact patch, its rollback and the single permission it needs. Approve it and KubeZilla applies it with a throwaway, short-lived ServiceAccount, verifies the rollout, and rolls back automatically if it doesn't hold. Today it fixes wrong probe ports, un-pullable images and OOMKilled containers.
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <a href="assets/dashboard/overview.jpg"><img src="assets/dashboard/overview.jpg" alt="Overview"></a>
@@ -171,7 +178,8 @@ All commands take `-n/--namespace`, `--kubeconfig`, `--provider` and `--model`.
 
 - **Typed plans, not shell.** The model proposes a fix; KubeZilla compiles it into a reviewable plan with its exact patch, rollback and RBAC.
 - **Least privilege.** Each fix runs with a throwaway ServiceAccount that can touch only the one object it fixes, and expires in minutes.
-- **No rollback, no apply.** If verification fails, the fix is reverted automatically.
+- **No rollback, no apply.** If verification fails — or a new pod crashes, OOMs or can't pull its image — the fix is reverted automatically, usually within seconds.
+- **A closed set of fixes.** Only narrow, reversible strategies are applied: probe-port mismatch, image-pull rollback and OOMKilled memory bump (capped at 4Gi). Anything else goes to a human.
 - **Audited.** Every decision and every dashboard action is recorded.
 
 Details: [architecture](docs/architecture.md) · [safe autonomy](docs/safe-autonomy.md)
