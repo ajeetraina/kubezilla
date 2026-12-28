@@ -41,11 +41,30 @@ Remediation strategies turn a diagnosis into a typed `RemediationPlan`. They liv
 - [ ] Remediation code declares scoped RBAC + verify + rollback
 - [ ] Docs updated if user-facing
 - [ ] Commits are signed off (`git commit -s`) per the DCO
+- [ ] AI-assisted changes follow [AI_POLICY.md](AI_POLICY.md)
 
 ## DCO
 
-We use the [Developer Certificate of Origin](https://developercertificate.org/). Sign off your commits with `git commit -s`.
+Every commit must be signed off under the [Developer Certificate of Origin](https://developercertificate.org/) (DCO). By signing off you certify that you wrote the change, or otherwise have the right to submit it under the project's Apache 2.0 license.
+
+Add the sign-off with `-s`:
+
+```bash
+git commit -s -m "analyzer: detect CrashLoopBackOff on init containers"
+```
+
+This appends a trailer matching your git `user.name` and `user.email`:
+
+```
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+Forgot it? Fix the last commit with `git commit --amend -s --no-edit`, or a whole branch with `git rebase --signoff main`, then force-push your branch.
+
+## AI-assisted contributions
+
+AI-assisted contributions are welcome under the rules in [AI_POLICY.md](AI_POLICY.md): you stay accountable for every line, the change is reviewed like any other, it comes with tests, and no secrets go to a model.
 
 ## Code of Conduct
 
-By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Be kind. 🦖
+By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md) (the CNCF Code of Conduct). Project roles and decision making are described in [GOVERNANCE.md](GOVERNANCE.md). Be kind. 🦖

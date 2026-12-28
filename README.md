@@ -6,6 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/ajeetraina/kubezilla)](https://github.com/ajeetraina/kubezilla/releases/latest)
 [![CI](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml/badge.svg)](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/ajeetraina/kubezilla/badge)](https://scorecard.dev/viewer/?uri=github.com/ajeetraina/kubezilla)
 [![Go Report Card](https://goreportcard.com/badge/github.com/ajeetraina/kubezilla)](https://goreportcard.com/report/github.com/ajeetraina/kubezilla)
 [![Go Reference](https://pkg.go.dev/badge/github.com/ajeetraina/kubezilla.svg)](https://pkg.go.dev/github.com/ajeetraina/kubezilla)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
@@ -72,7 +73,7 @@
 
 ## 📦 Install
 
-One binary, `kz`, for **macOS**, **Linux** and **Windows** on Intel/AMD (amd64) and ARM (arm64). Every installer downloads the release for your machine and verifies its SHA-256 checksum.
+One binary, `kz`, for **macOS**, **Linux** and **Windows** on Intel/AMD (amd64) and ARM (arm64). Every installer downloads the release for your machine and verifies its SHA-256 checksum, plus its signature when `cosign` is installed.
 
 | 🍎 [**macOS**](#-macos) | 🐧 [**Linux**](#-linux) | 🪟 [**Windows**](#-windows) |
 |:---|:---|:---|
@@ -138,6 +139,26 @@ go install github.com/ajeetraina/kubezilla/cmd/kz@latest
 Or download the archive for your platform from the [latest release](https://github.com/ajeetraina/kubezilla/releases/latest) — `kz_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) plus `checksums.txt` — and put `kz` on your `PATH`.
 
 </details>
+
+### 🔏 Verify a release
+
+Every release is signed with keyless [cosign](https://github.com/sigstore/cosign), ships an SPDX SBOM per archive, and carries GitHub build provenance. Check what you downloaded with one command:
+
+```bash
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github\.com/ajeetraina/kubezilla/\.github/workflows/release\.yaml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt && sha256sum --ignore-missing -c checksums.txt
+```
+
+Or check the build provenance of an archive with the GitHub CLI:
+
+```bash
+gh attestation verify kz_<version>_linux_amd64.tar.gz --repo ajeetraina/kubezilla
+```
+
+More in [docs/verify.md](docs/verify.md).
 
 ## 🚀 Quickstart
 
@@ -258,6 +279,6 @@ spec:
 
 ## 🤝 Contributing
 
-Issues and PRs are welcome — start with a [good first issue](https://github.com/ajeetraina/kubezilla/labels/good%20first%20issue) or the [v0.3 milestone](https://github.com/ajeetraina/kubezilla/milestone/1). See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Issues and PRs are welcome — start with a [good first issue](https://github.com/ajeetraina/kubezilla/labels/good%20first%20issue) or the [v0.3 milestone](https://github.com/ajeetraina/kubezilla/milestone/1). See [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md), [GOVERNANCE.md](GOVERNANCE.md) and the [AI policy](AI_POLICY.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 Apache 2.0 — see [LICENSE](LICENSE).
