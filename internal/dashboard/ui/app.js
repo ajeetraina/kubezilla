@@ -381,6 +381,7 @@ function openPod(p, initial = "overview") {
     { id: "logs", label: "Logs", render: (b) => podLogs(b, p) },
     { id: "terminal", label: "Terminal", render: (b) => podTerminal(b, p) },
     { id: "chat", label: "✧ Chat", render: (b) => podChat(b, p) },
+    { id: "forward", label: "⇄ Forward", render: (b) => forwardTab(b, { kind: "pod", namespace: p.namespace, name: p.name }) },
     { id: "yaml", label: "YAML", render: (b) => yamlView(b, podGVR, p) },
     { id: "events", label: "Events", render: (b) => objectEvents(b, "Pod", p) },
   ];
@@ -507,26 +508,37 @@ function chatUI(body, { history, endpoint, suggestions, placeholder, intro }) {
       + history.map((m) => `<div class="msg ${m.role}${m.thinking ? " thinking" : ""}">${m.role === "user" ? esc(m.content) : md(m.content)}${m.meta ? `<div class="meta">${esc(m.meta)}</div>` : ""}</div>`).join("");
     log.scrollTop = log.scrollHeight;
   };
+  // Replies stream in token by token; the Send button becomes Stop meanwhile.
+  let ctrl = null, raf = 0;
+  const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; if ($("chatLog")) draw(); }); };
+  const sendBtn = (busy) => { const b = $("chatSend"); if (b) { b.textContent = busy ? "■ Stop" : "Send"; b.classList.toggle("danger", busy); } };
   const send = async (text) => {
     text = (text || "").trim();
-    if (!text) return;
+    if (!text || ctrl) return;
     $("chatIn").value = "";
     history.push({ role: "user", content: text });
     const pending = { role: "assistant", content: "Thinking… (reading live state)", thinking: true };
     history.push(pending);
     draw();
-    $("chatSend").disabled = true;
+    ctrl = new AbortController();
+    sendBtn(true);
     try {
       const msgs = history.filter((m) => !m.thinking && !m.error).map(({ role, content }) => ({ role, content }));
-      const r = await api(endpoint, { json: { messages: msgs } });
+      const r = await streamChat(endpoint, msgs, ctrl.signal, (sofar) => { Object.assign(pending, { content: sofar, thinking: false }); redraw(); });
       Object.assign(pending, { content: r.reply, thinking: false, meta: `${r.model} · ${(r.latencyMs / 1000).toFixed(1)}s · ${Math.round(r.contextBytes / 1024)} KiB of live context` });
     } catch (e) {
-      Object.assign(pending, { content: `⚠️ ${e.message}`, thinking: false, error: true });
+      if (e.name === "AbortError") {
+        const partial = !pending.thinking && pending.content;
+        Object.assign(pending, partial ? { meta: "stopped" } : { content: "_(stopped)_", thinking: false, error: true });
+      } else {
+        Object.assign(pending, { content: `⚠️ ${e.message}`, thinking: false, error: true });
+      }
     }
-    $("chatSend") && ($("chatSend").disabled = false);
+    ctrl = null;
+    sendBtn(false);
     if ($("chatLog")) draw();
   };
-  $("chatSend").addEventListener("click", () => send($("chatIn").value));
+  $("chatSend").addEventListener("click", () => (ctrl ? ctrl.abort() : send($("chatIn").value)));
   $("chatIn").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("chatIn").value); } });
   $("chatChips").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => send(b.textContent)));
   $("toSettings")?.addEventListener("click", (e) => { e.preventDefault(); closeDrawer(); setTab("settings"); });
@@ -672,6 +684,8 @@ function openResource(gvr, row) {
     { id: "edit", label: "Edit", render: (b) => yamlEdit(b, gvr, row) },
     { id: "events", label: "Events", render: (b) => objectEvents(b, gvr.kind, row) },
   ];
+  if (gvr.kind === "Secret" && row.namespace) tabs.unshift({ id: "values", label: "🔑 Values", render: (b) => secretEditor(b, row) });
+  if (gvr.kind === "Service" && row.namespace) tabs.push({ id: "forward", label: "⇄ Forward", render: (b) => forwardTab(b, { kind: "service", namespace: row.namespace, name: row.name }) });
   openDrawer({ kind: gvr.kind, title: row.namespace ? `${row.namespace}/${row.name}` : row.name, tabs });
 }
 
@@ -771,6 +785,7 @@ async function renderWorkloads() {
         return [esc(r.namespace), esc(r.name), badge(r.info || "—", health), age(r.created),
           `<span class="actions">${res !== "daemonsets" ? `<button class="small" data-a="down" ${actAttr()}>−</button><span class="mono"> ${want} </span><button class="small" data-a="up" ${actAttr()}>＋</button>` : ""}
           <button class="small" data-a="restart" ${actAttr()}>↻ Restart</button>
+          <button class="small" data-a="logs">Logs</button>
           <button class="small" data-a="open">YAML</button></span>`];
       }),
       (j) => `data-k="${i}" data-j="${j}"`,
@@ -783,6 +798,7 @@ async function renderWorkloads() {
         const base = `/api/workloads/${res}/${enc(r.namespace)}/${enc(r.name)}`;
         try {
           if (b.dataset.a === "open") return openResource({ ...KIND_GVR[kind], kind }, r);
+          if (b.dataset.a === "logs") return openWorkloadLogs(kind, res, r);
           if (b.dataset.a === "restart") { if (!armed(b, "Confirm restart")) return; await api(`${base}/restart`, { method: "POST" }); toast(`Rolling restart of ${r.name} started`); }
           if (b.dataset.a === "up" || b.dataset.a === "down") {
             const n = Math.max(0, want + (b.dataset.a === "up" ? 1 : -1));
@@ -1314,6 +1330,7 @@ const views = {
   findings: { title: "Findings & AI diagnosis", render: renderFindings },
   assistant: { title: "Ask the cluster", render: renderAssistant },
   audit: { title: "Audit log", render: renderAudit, live: true },
+  forwards: { title: "Port forwards", render: renderForwards, live: true },
   settings: { title: "Model & settings", render: renderSettings },
 };
 

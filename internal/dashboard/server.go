@@ -54,6 +54,8 @@ type Server struct {
 	audit   *auditLog
 	llm     *llmStore
 	fixes   *fixStore
+	// forwards are the active port-forwards, closed on shutdown.
+	forwards *forwardStore
 
 	mapperOnce sync.Once
 	mapper     *restmapper.DeferredDiscoveryRESTMapper
@@ -61,7 +63,7 @@ type Server struct {
 
 // New builds a Server.
 func New(clients *kube.Clients, opts Options) *Server {
-	return &Server{clients: clients, opts: opts, audit: newAuditLog(500), llm: newLLMStore(), fixes: newFixStore()}
+	return &Server{clients: clients, opts: opts, audit: newAuditLog(500), llm: newLLMStore(), fixes: newFixStore(), forwards: newForwardStore()}
 }
 
 // Handler returns the HTTP handler with all routes and safety middleware.
@@ -111,6 +113,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/llm/test", s.handleLLMTest)
 	mux.HandleFunc("POST /api/llm/models", s.handleLLMModels)
 
+	// Port-forward, workload logs, Secret values.
+	mux.HandleFunc("GET /api/portforward", s.handleForwardList)
+	mux.HandleFunc("POST /api/portforward", s.handleForwardStart)
+	mux.HandleFunc("DELETE /api/portforward/{id}", s.handleForwardStop)
+	mux.HandleFunc("POST /api/portforward/{id}/stop", s.handleForwardStop)
+	mux.HandleFunc("GET /api/workloads/{resource}/{namespace}/{name}/logs", s.handleWorkloadLogs)
+	mux.HandleFunc("GET /api/secrets/{namespace}/{name}", s.handleSecretGet)
+	mux.HandleFunc("GET /api/secrets/{namespace}/{name}/value", s.handleSecretValue)
+	mux.HandleFunc("POST /api/secrets/{namespace}/{name}", s.handleSecretSave)
+
 	static, _ := fs.Sub(uiFS, "ui")
 	files := http.FileServerFS(static)
 	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -131,6 +143,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
+	defer s.forwards.stopAll()
 	select {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

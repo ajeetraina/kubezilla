@@ -104,8 +104,13 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, system string, sna
 	}
 	conv[0].Content = "Live snapshot (taken " + time.Now().UTC().Format(time.RFC3339) + "):\n\n" + snap + "\n\n---\n\n" + conv[0].Content
 
+	req := llm.Request{System: system, Messages: conv, MaxTokens: 1500}
+	if r.URL.Query().Get("stream") == "1" {
+		s.streamChat(ctx, w, provider, req, len(snap))
+		return
+	}
 	start := time.Now()
-	resp, err := provider.Complete(ctx, llm.Request{System: system, Messages: conv, MaxTokens: 1500})
+	resp, err := provider.Complete(ctx, req)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return

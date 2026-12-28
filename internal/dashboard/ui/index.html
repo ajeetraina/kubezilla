@@ -26,6 +26,7 @@
         <button data-tab="create" type="button"><span>＋</span> Create / apply YAML</button>
         <button data-tab="findings" type="button"><span>⚑</span> Findings &amp; diagnosis</button>
         <button data-tab="assistant" type="button"><span>✧</span> Ask the cluster</button>
+        <button data-tab="forwards" type="button"><span>⇄</span> Port forwards</button>
         <button data-tab="audit" type="button"><span>⎙</span> Audit log</button>
         <div class="nav-group">KubeZilla</div>
         <button data-tab="settings" type="button"><span>⚙</span> Model &amp; settings</button>
@@ -92,6 +93,7 @@
         </section>
         <section id="assistant" class="view"></section>
         <section id="audit" class="view"></section>
+        <section id="forwards" class="view"></section>
         <section id="settings" class="view"></section>
       </main>
     </div>
@@ -113,6 +115,7 @@
 
   <script src="vendor/xterm.js"></script>
   <script src="vendor/addon-fit.js"></script>
+  <script src="ops.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

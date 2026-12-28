@@ -47,7 +47,7 @@
     <td width="50%" valign="top">
       <a href="assets/dashboard/pod-chat.jpg"><img src="assets/dashboard/pod-chat.jpg" alt="Talk to the pod"></a>
       <h3>💬 Talk to the pod</h3>
-      Ask a pod <i>"why are you failing?"</i>. The answer comes from its live spec, events and logs (secrets redacted), with the evidence quoted.
+      Ask a pod <i>"why are you failing?"</i>. The answer comes from its live spec, events and logs (secrets redacted), with the evidence quoted, and streams in as the model writes it.
     </td>
     <td width="50%" valign="top">
       <a href="assets/dashboard/terminal.jpg"><img src="assets/dashboard/terminal.jpg" alt="Terminal"></a>
@@ -59,7 +59,7 @@
     <td width="50%" valign="top">
       <a href="assets/dashboard/apply-yaml.jpg"><img src="assets/dashboard/apply-yaml.jpg" alt="Create and apply YAML"></a>
       <h3>🛠️ Create & manage</h3>
-      Apply YAML with a dry run first, start from templates (Deployments, Jobs, Secrets, Agent Sandboxes), edit or delete any resource kind, scale and restart workloads.
+      Apply YAML with a dry run first, start from templates (Deployments, Jobs, Secrets, Agent Sandboxes), edit or delete any resource kind, scale and restart workloads. Read the logs of every pod in a Deployment at once, edit Secrets as plain key/value pairs instead of base64, and port-forward to any pod or service with one click.
     </td>
     <td width="50%" valign="top">
       <a href="assets/dashboard/models.jpg"><img src="assets/dashboard/models.jpg" alt="Bring your own model"></a>
