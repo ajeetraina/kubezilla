@@ -7,7 +7,7 @@ image:
 
 # LLM configuration. The model determines the provider (Claude by default).
 llm:
-  model: claude-opus-4-8
+  model: claude-opus-5-5
   # Name of an existing Secret holding the provider API key.
   apiKeySecret: kubezilla-llm
   apiKeySecretKey: api-key

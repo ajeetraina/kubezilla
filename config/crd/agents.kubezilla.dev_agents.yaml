@@ -50,7 +50,7 @@ spec:
                   default: assisted
                 model:
                   type: string
-                  default: claude-opus-4-8
+                  default: claude-opus-5-5
                 policyRef:
                   type: string
                 sandbox:

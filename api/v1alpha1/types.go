@@ -39,7 +39,7 @@ type AgentSpec struct {
 	// Autonomy is "observe", "assisted", "auto-safe" or "autonomous".
 	// +kubebuilder:validation:Enum=observe;assisted;auto-safe;autonomous
 	Autonomy string `json:"autonomy,omitempty"`
-	// Model is the LLM model id (e.g. claude-opus-4-8).
+	// Model is the LLM model id (e.g. claude-opus-5-5).
 	Model string `json:"model,omitempty"`
 	// Sandbox configures isolated execution.
 	Sandbox SandboxSpec `json:"sandbox,omitempty"`
