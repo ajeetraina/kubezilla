@@ -27,7 +27,7 @@ KubeZilla detects, diagnoses, plans and remediates Kubernetes problems
 autonomously — running every action inside a kernel-isolated Agent Sandbox.
 
 Start with:
-  kz analyze            # read-only scan (like k8sgpt)
+  kz analyze            # read-only scan, no LLM needed
   kz diagnose -n ns     # AI root-cause analysis
   kz agent run -n ns    # the full, sandboxed loop
   kz dashboard          # Pods + AI agents in one web UI`,

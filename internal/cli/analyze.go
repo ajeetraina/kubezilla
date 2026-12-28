@@ -12,7 +12,7 @@ import (
 func newAnalyzeCommand(gf *globalFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "analyze",
-		Short: "Read-only scan of the cluster (like k8sgpt, no LLM required)",
+		Short: "Read-only scan of the cluster (no LLM required)",
 		Long:  "Runs KubeZilla's analyzers and prints findings. Never mutates anything and needs no API key.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := context.Background()

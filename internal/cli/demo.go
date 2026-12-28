@@ -111,7 +111,11 @@ func runDemo(ctx context.Context, gf *globalFlags, ns string, yes, keep bool) (e
 		return err
 	}
 	if d, derr := agent.New(typed, provider).Diagnose(ctx, scope); derr == nil {
-		fmt.Printf("   🧠 %s (%s)\n", oneLine(d.Summary), provider.Name())
+		who := provider.Name()
+		if d.Model != "" {
+			who = d.Model
+		}
+		fmt.Printf("   🧠 %s\n      model: %s\n", oneLine(d.Summary), who)
 		if d.RootCause != "" {
 			fmt.Printf("      root cause: %s\n", oneLine(d.RootCause))
 		}

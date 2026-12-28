@@ -105,7 +105,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/llm/models", s.handleLLMModels)
 
 	static, _ := fs.Sub(uiFS, "ui")
-	mux.Handle("GET /", http.FileServerFS(static))
+	files := http.FileServerFS(static)
+	mux.Handle("GET /", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Revalidate every load, so upgrading kz never serves a stale UI.
+		w.Header().Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	}))
 
 	return s.secure(mux)
 }

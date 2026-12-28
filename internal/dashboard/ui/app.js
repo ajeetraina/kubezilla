@@ -211,12 +211,13 @@ async function renderOverview() {
 
 // ---------- Topology ----------
 const LAYERS = ["Ingress", "Service", "Workload", "Pod", "Node"];
+const LAYER_TITLES = ["Ingresses", "Services", "Workloads", "Pods", "Nodes"];
 async function renderTopology() {
   const el = $("topoCanvas");
   try {
     const g = await api(`/api/topology${qs()}`);
     if (!g.nodes.length) { el.innerHTML = `<div class="empty">Nothing to draw in this scope.</div>`; return; }
-    const W = 210, H = 34, GAP = 10, COLW = 260, TOP = 44;
+    const W = 200, H = 34, GAP = 10, COLW = 236, TOP = 44;
     const all = LAYERS.map(() => []);
     // Order pods by their workload, workloads by their service, to cut crossings.
     const parents = {};
@@ -246,13 +247,13 @@ async function renderTopology() {
     }).join("");
     const boxes = Object.values(pos).map(({ x, y, n }) => {
       const color = COLORS[n.health] || COLORS.ok;
-      const name = n.name.length > 26 ? n.name.slice(0, 25) + "…" : n.name;
+      const name = n.name.length > 25 ? n.name.slice(0, 24) + "…" : n.name;
       return `<g class="tn" data-id="${esc(n.id)}" transform="translate(${x},${y})">
-        <rect width="${W}" height="${H}"></rect><rect width="4" height="${H}" fill="${color}" stroke="none" rx="2"></rect>
+        <rect width="${W}" height="${H}"></rect><rect class="hb" width="4" height="${H}" style="fill:${color}"></rect>
         <text x="12" y="14" class="kind">${esc(n.kind)}${n.info ? " · " + esc(n.info.slice(0, 20)) : ""}</text>
         <text x="12" y="28">${esc(name)}</text><title>${esc(n.namespace ? n.namespace + "/" : "")}${esc(n.name)}</title></g>`;
     }).join("");
-    const titles = used.map((l, i) => `<text class="col-title" x="${20 + i * COLW}" y="24">${LAYERS[l]}s</text>`).join("");
+    const titles = used.map((l, i) => `<text class="col-title" x="${20 + i * COLW}" y="24">${LAYER_TITLES[l]}</text>`).join("");
     el.innerHTML = (g.truncated ? `<div class="note">Showing the first 600 pods — pick a namespace to see everything.</div>` : "")
       + `<svg width="${width}" height="${height}">${titles}${edges}${boxes}</svg>`;
     const byId = Object.fromEntries(g.nodes.map((n) => [n.id, n]));

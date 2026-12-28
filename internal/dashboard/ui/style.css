@@ -125,6 +125,7 @@ td.actions button { margin-left: 4px; }
 .topo svg text { fill: var(--text); font-size: 12px; font-family: system-ui, sans-serif; }
 .topo svg .col-title { fill: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
 .topo svg .tn rect { fill: var(--panel-2); stroke: var(--border); rx: 7; }
+.topo svg .tn rect.hb { stroke: none; rx: 2; }
 .topo svg .tn:hover rect { stroke: var(--muted); }
 .topo svg .tn { cursor: pointer; }
 .topo svg .tn .kind { fill: var(--muted); font-size: 10px; }

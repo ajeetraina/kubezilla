@@ -24,7 +24,7 @@ import (
 type Autonomy string
 
 const (
-	// AutonomyObserve diagnoses only; never mutates. (k8sgpt-equivalent)
+	// AutonomyObserve diagnoses only; never mutates.
 	AutonomyObserve Autonomy = "observe"
 	// AutonomyAssisted proposes a fix and requires human approval to apply.
 	AutonomyAssisted Autonomy = "assisted"
@@ -46,7 +46,9 @@ type Diagnosis struct {
 	Summary    string
 	RootCause  string
 	Confidence float64
-	Plan       *remediation.Plan // nil unless a remediation was requested
+	// Model is the model that produced the hypothesis, when one did.
+	Model string
+	Plan  *remediation.Plan // nil unless a remediation was requested
 }
 
 // Agent is the autonomous SRE.
@@ -100,6 +102,7 @@ func (a *Agent) Diagnose(ctx context.Context, scope analyzer.Scope) (*Diagnosis,
 		return d, nil
 	}
 
+	d.Model = resp.Model
 	var hyp hypothesis
 	if perr := json.Unmarshal([]byte(extractJSON(resp.Text)), &hyp); perr != nil {
 		d.Summary = resp.Text

@@ -2,171 +2,184 @@
 
 # KubeZilla 🦖
 
-### The autonomous Kubernetes SRE you can actually trust to act — because it's caged.
-
-**Detect → Diagnose → Plan → Remediate → Verify.** Fully autonomous. Every action runs inside a kernel-isolated [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/) — never with cluster-admin on your nodes.
+**An AI SRE for Kubernetes that finds what's broken, fixes it inside a sandbox, and proves the fix worked — from one `kz` binary.**
 
 [![Release](https://img.shields.io/github/v/release/ajeetraina/kubezilla)](https://github.com/ajeetraina/kubezilla/releases/latest)
-[![Go Report Card](https://goreportcard.com/badge/github.com/ajeetraina/kubezilla)](https://goreportcard.com/report/github.com/ajeetraina/kubezilla)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Go Reference](https://pkg.go.dev/badge/github.com/ajeetraina/kubezilla.svg)](https://pkg.go.dev/github.com/ajeetraina/kubezilla)
 [![CI](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml/badge.svg)](https://github.com/ajeetraina/kubezilla/actions/workflows/ci.yaml)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/kubezilla)
+[![Go Report Card](https://goreportcard.com/badge/github.com/ajeetraina/kubezilla)](https://goreportcard.com/report/github.com/ajeetraina/kubezilla)
+[![Go Reference](https://pkg.go.dev/badge/github.com/ajeetraina/kubezilla.svg)](https://pkg.go.dev/github.com/ajeetraina/kubezilla)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
-[Quickstart](#-quickstart) · [What it does](#-what-kubezilla-does) · [Dashboard](#dashboard) · [Architecture](docs/architecture.md) · [Safe Autonomy](docs/safe-autonomy.md) · [Roadmap](ROADMAP.md)
+[Dashboard](#-the-dashboard) · [Install](#-install) · [Quickstart](#-quickstart) · [Support matrix](#-support-matrix) · [How it works](#-how-it-works) · [Roadmap](ROADMAP.md)
 
 </div>
 
 ---
 
-## 🦖 Goal
+## 🖥️ The dashboard
 
-Diagnosing a broken cluster is only half the job — someone still has to *fix* it, by hand, often at 3am. True autonomy means letting an agent close that loop: detect the problem, reason about the root cause, apply the fix, and confirm it worked.
+`kz dashboard` opens a control plane for your cluster in the browser: manage anything, shell into any container, and **talk to your pods** with the model of your choice. No Electron, no login, nothing to install in the cluster.
 
-The thing standing in the way is **trust**. You do *not* want an LLM holding cluster-admin, free-handing `kubectl delete` against prod.
-
-**KubeZilla makes autonomy safe.** It runs the full SRE loop on its own, but every diagnostic command and every line of LLM-generated remediation executes inside a **gVisor/Kata-isolated [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/)** with a **scoped, time-boxed ServiceAccount**, a **dry-run gate**, a **full audit trail**, and **automatic rollback**. The blast radius is the sandbox — not your node.
-
-> **Reason freely. Act minimally. The model sees everything; the executor can touch almost nothing.**
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/dashboard/overview.jpg"><img src="assets/dashboard/overview.jpg" alt="Overview"></a>
+      <h3>📊 Overview</h3>
+      Nodes, pods, AI agents and findings at a glance, with health charts and the latest warnings.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/dashboard/topology.jpg"><img src="assets/dashboard/topology.jpg" alt="Topology"></a>
+      <h3>🗺️ Topology</h3>
+      Ingress → Service → Workload → Pod → Node as a live graph. Failing paths light up red; click any box to open it.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/dashboard/pod-chat.jpg"><img src="assets/dashboard/pod-chat.jpg" alt="Talk to the pod"></a>
+      <h3>💬 Talk to the pod</h3>
+      Ask a pod <i>"why are you failing?"</i>. The answer comes from its live spec, events and logs (secrets redacted), with the evidence quoted.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/dashboard/terminal.jpg"><img src="assets/dashboard/terminal.jpg" alt="Terminal"></a>
+      <h3>›_ Shell into any container</h3>
+      A real interactive terminal in the browser, like <code>kubectl exec -it</code>, including inside AI agent sandboxes. Every session is audited.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/dashboard/apply-yaml.jpg"><img src="assets/dashboard/apply-yaml.jpg" alt="Create and apply YAML"></a>
+      <h3>🛠️ Create & manage</h3>
+      Apply YAML with a dry run first, start from templates (Deployments, Jobs, Secrets, Agent Sandboxes), edit or delete any resource kind, scale and restart workloads.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/dashboard/models.jpg"><img src="assets/dashboard/models.jpg" alt="Bring your own model"></a>
+      <h3>🧠 Bring your own model</h3>
+      Claude, OpenAI, Gemini, Hugging Face — or a local model with no key at all: Ollama, Docker Model Runner, LM Studio, vLLM.
+    </td>
+  </tr>
+</table>
 
 ---
 
-## ✨ What KubeZilla does
+## 📦 Install
 
-- 🔍 **Detects & diagnoses** — read-only analyzers scan pods, deployments, events and more, then a pluggable LLM ranks the most likely root cause with a confidence score.
-- 🛠️ **Remediates autonomously** — turns the diagnosis into a **typed remediation plan** (not free-text shell), then applies it and verifies the result.
-- 🔒 **Acts inside a sandbox** — every action runs kernel-isolated (gVisor/Kata) with **ephemeral, least-privilege credentials** that expire in minutes. KubeZilla's own identity is read-mostly and never touches your workloads directly.
-- ↩️ **Rolls back automatically** — every action ships its own undo; if the fix doesn't verify, KubeZilla reverts it and escalates. *No rollback, no apply.*
-- 🎚️ **Stays in your control** — dial autonomy from "diagnose only" to "fully autonomous," with policy guardrails and human approval gates.
-- 🧾 **Leaves an audit trail** — every decision (signals → hypothesis → plan → action → result) is recorded and replayable.
-- 🧠 **Works with your model** — Claude (default), OpenAI, Gemini, or a local Ollama. Never locked in.
-- ⚙️ **CLI _and_ GitOps-native** — a one-command CLI to start in 60 seconds, plus CRDs and an operator for declarative, in-cluster autonomy.
-
----
-
-## 🚀 Quickstart
-
-Install the `kz` CLI on Linux or macOS with one command:
+**Linux / macOS** — one line, checksum verified:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | sh
-kz version
 ```
 
-The script downloads the latest release for your OS/arch, verifies its checksum, and installs `kz` to `/usr/local/bin` (or `~/.local/bin` if that isn't writable). Pin a version with `KZ_VERSION=v0.2.1` or pick a location with `INSTALL_DIR=...`.
-
-Or install with Go:
+<details>
+<summary>Other ways to install</summary>
 
 ```bash
+# With Go 1.26+
 go install github.com/ajeetraina/kubezilla/cmd/kz@latest
+
+# Pin a version or choose where it goes
+curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | KZ_VERSION=v0.3.0 INSTALL_DIR=$HOME/bin sh
 ```
 
-Or download a prebuilt binary for Linux, macOS or Windows (amd64/arm64) from the **[latest release](https://github.com/ajeetraina/kubezilla/releases/latest)**, extract it, and put `kz` on your `PATH`.
+**Windows:** download `kz_<version>_windows_amd64.zip` (or `arm64`) from the [latest release](https://github.com/ajeetraina/kubezilla/releases/latest) and put `kz.exe` on your `PATH`.
 
-Then point it at your cluster and go:
+</details>
+
+## 🚀 Quickstart
+
+![kz analyze and kz demo](assets/kz-demo.gif)
 
 ```bash
-# Point at your cluster + pick a model (Claude by default)
-export ANTHROPIC_API_KEY=sk-ant-...
-export KUBEZILLA_MODEL=claude-opus-5-5
+# Scan the cluster — read-only, no LLM needed
+kz analyze -n shop
 
-# 1. Scan — a read-only diagnosis of your cluster
-kz analyze
+# Break a workload on purpose and watch KubeZilla fix it, end to end
+kz demo
 
-# 2. Let it propose a fix — dry-run, nothing touches the cluster yet
-kz diagnose --namespace payments
-
-# 3. Full autonomous loop, sandboxed, with an approval gate before apply
-kz agent run --namespace payments --autonomy assisted
-
-# 4. Open the dashboard: Pods + AI agents in one place
-kz dashboard            # → http://127.0.0.1:7878
+# Open the control plane → http://127.0.0.1:7878
+kz dashboard
 ```
 
-<a id="dashboard"></a>
+Add a model for AI root-cause analysis — hosted or local:
 
-### 🖥️ KubeZilla Dashboard
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...            # Claude (default)
+kz diagnose -n shop
 
-`kz dashboard` turns the same binary into a **control plane for your cluster** — no Electron, no login, no paid tier, nothing to install in the cluster:
+# …or a local model, no key needed (Docker Model Runner shown)
+export OPENAI_BASE_URL=http://localhost:12434/engines/v1
+kz diagnose -n shop --provider openai --model ai/qwen3
 
-- 🛠️ **Manage everything** — apply YAML with a dry-run first (templates for Deployments, Pods, Jobs, Secrets and Agent Sandboxes), browse, edit and delete **any** resource kind including CRDs, scale and restart workloads, create namespaces.
-- 💬 **Talk to the pod** — every pod has a chat. Ask *"why are you failing?"* and the model answers from the pod's live spec, events and logs (secret values redacted), quoting the evidence.
-- ›_ **Shell into any container** — a real interactive terminal in the browser, like `kubectl exec -it`.
-- 🗺️ **See it** — a live topology graph (Ingress → Service → Workload → Pod → Node), pod-health and findings charts, and CPU/memory per node and pod when metrics-server is installed.
-- 🤖 **AI agents, caged** — every [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/) with its isolation level (runc, gVisor, Kata, microVM), warnings for privileged or un-isolated ones, and one click to create a new sandbox.
-- 🧠 **Bring your own model** — pick it in **Settings**: Claude, OpenAI, Gemini, Hugging Face, or a **local** runner with no key at all — Ollama, Docker Model Runner, LM Studio, vLLM, or any OpenAI-compatible endpoint. Test the connection and pick from the models it serves.
-- 🧾 **Audited** — every change, shell session and model switch lands in the Audit view and the `kz dashboard` log.
-
-It acts with your kubeconfig, exactly like `kubectl`, and listens on `127.0.0.1:7878` (change it with `--addr`). On localhost it can manage the cluster out of the box; start it with `--read-only` for a view-only dashboard. On any non-local address, changes stay off unless you pass `--enable-actions`.
-
-Example:
-
-```text
-🦖 KubeZilla — scanning namespace "payments"
-
-  ● CrashLoopBackOff  payments/checkout-7f9c   (restarts: 142)
-    └─ root cause: liveness probe hits :8080/health, container listens on :3000
-    └─ confidence: 0.93
-
-  Proposed remediation (sandboxed, dry-run):
-    patch deployment/checkout  .spec...livenessProbe.httpGet.port  8080 → 3000
-
-  Sandbox:  gvisor · sa/kubezilla-checkout-remediator (TTL 5m, verbs: get,patch on deployments/checkout)
-  Verify:   rollout healthy AND 0 restarts in 120s, else auto-rollback
-
-  Approve? [y/N]
+# Full loop: diagnose → plan → approve → act in a sandbox → verify
+kz agent run -n shop --autonomy assisted
 ```
 
-> **See it fix something in 60 seconds:** `kind create cluster && kz demo` deploys a deliberately broken workload into its own namespace, then runs the whole loop live — detect → diagnose → typed plan → approval → apply with a short-lived token scoped to that one Deployment → verify (auto-rollback on failure) → clean up.
+| Command | What it does |
+|---|---|
+| `kz analyze` | Read-only scan of pods, deployments and events. No LLM needed. |
+| `kz diagnose` | AI root-cause analysis with a confidence score. Never changes anything. |
+| `kz agent run` | The full loop, gated by an autonomy level (`observe` · `assisted` · `auto-safe` · `autonomous`). |
+| `kz demo` | Deploys a broken app, then detects, diagnoses, fixes with a scoped token, verifies (auto-rollback) and cleans up. |
+| `kz dashboard` | The web control plane. `--read-only` for view-only; `--addr` to change the port. |
+| `kz version` | Prints the version. |
+
+All commands take `-n/--namespace`, `--kubeconfig`, `--provider` and `--model`.
+
+---
+
+## ✅ Support matrix
+
+**Platforms**
+
+| OS | amd64 | arm64 | Install |
+|---|:---:|:---:|---|
+| Linux | ✅ | ✅ | `install.sh`, `go install`, release archive |
+| macOS | ✅ | ✅ | `install.sh`, `go install`, release archive |
+| Windows | ✅ | ✅ | release `.zip`, `go install` |
+
+**Kubernetes**
+
+| | Support |
+|---|---|
+| Kubernetes versions | Built with client-go v0.36; tested on **v1.36**. Any conformant cluster should work. |
+| Distributions | Tested on **kind / Docker Desktop**. Uses only standard APIs and your kubeconfig, so EKS, GKE, AKS, k3s and OpenShift are expected to work. |
+| Agent Sandbox | `agents.x-k8s.io` **v1alpha1** and **v1beta1**, detected automatically. Works without it (falls back to scoped credentials, with a warning). |
+| Isolation shown | gVisor, Kata, KVM microVMs, runc (flagged as un-isolated) |
+| Metrics | CPU / memory charts when [metrics-server](https://github.com/kubernetes-sigs/metrics-server) is installed |
+
+**Models**
+
+| Provider | Key | CLI (`--provider`, env) | Dashboard preset |
+|---|:---:|---|:---:|
+| Anthropic Claude (default) | ✅ | `anthropic` · `ANTHROPIC_API_KEY` | ✅ |
+| OpenAI | ✅ | `openai` · `OPENAI_API_KEY` | ✅ |
+| Google Gemini | ✅ | `gemini` · `GEMINI_API_KEY` | ✅ |
+| Hugging Face Inference | ✅ | `openai` · `OPENAI_BASE_URL=https://router.huggingface.co/v1` + HF token | ✅ |
+| Docker Model Runner | — | `openai` · `OPENAI_BASE_URL=http://localhost:12434/engines/v1` | ✅ |
+| Ollama | — | `ollama` · `OLLAMA_HOST` | ✅ |
+| LM Studio | — | `openai` · `OPENAI_BASE_URL=http://localhost:1234/v1` | ✅ |
+| vLLM / any OpenAI-compatible server | optional | `openai` · `OPENAI_BASE_URL=…` | ✅ |
 
 ---
 
 ## 🧠 How it works
 
 ```
-        ┌──────────────────────────────────────────────────────────────┐
-        │                        KubeZilla Agent                        │
-        │   observe → reason (LLM) → plan → POLICY GATE → act → verify   │
-        └───────┬───────────────────────────────┬──────────────────────┘
-                │ read-only                      │ every action
-                ▼                                ▼
-        ┌───────────────┐                ┌──────────────────────────┐
-        │  Analyzers    │                │   Agent Sandbox (SIG)    │
-        │ (k8s, events, │                │  gVisor / Kata isolation │
-        │  metrics)     │                │  scoped SA · TTL · audit │
-        └───────────────┘                └──────────────────────────┘
+ observe ──▶ reason (LLM) ──▶ typed plan ──▶ policy gate ──▶ act (sandboxed) ──▶ verify
+ read-only    root cause       patch + undo    autonomy level   scoped, short-lived   or auto-rollback
+ analyzers    + confidence     + least RBAC    + approval       credentials
 ```
 
-1. **Observe** — analyzers scan resources, events, and metrics (read-only).
-2. **Reason** — a pluggable LLM correlates signals into a ranked root-cause hypothesis.
-3. **Plan** — KubeZilla emits a structured, typed `RemediationPlan` (not free-text shell).
-4. **Policy gate** — OPA/Rego + autonomy level decide: auto-apply, require approval, or refuse.
-5. **Act** — the plan executes inside an **Agent Sandbox** with a minimal, time-boxed ServiceAccount.
-6. **Verify** — success criteria are checked; on failure KubeZilla **auto-rolls-back** and escalates.
+- **Typed plans, not shell.** The model proposes a fix; KubeZilla compiles it into a reviewable plan with its exact patch, rollback and RBAC.
+- **Least privilege.** Each fix runs with a throwaway ServiceAccount that can touch only the one object it fixes, and expires in minutes.
+- **No rollback, no apply.** If verification fails, the fix is reverted automatically.
+- **Audited.** Every decision and every dashboard action is recorded.
 
-Full design: **[docs/architecture.md](docs/architecture.md)** · safety model: **[docs/safe-autonomy.md](docs/safe-autonomy.md)**.
+Details: [architecture](docs/architecture.md) · [safe autonomy](docs/safe-autonomy.md)
 
----
+<details>
+<summary><b>Operator / GitOps (preview — controller lands in v0.4)</b></summary>
 
-## 🎚️ Autonomy levels
-
-KubeZilla never makes you choose between "useless" and "terrifying." Dial it in:
-
-| Level | Behavior | Use it for |
-|---|---|---|
-| `observe` | Diagnose only — never mutates | First day on a new cluster |
-| `assisted` | Propose + apply on approval (**default**) | Prod, with a human in the loop |
-| `auto-safe` | Auto-apply allow-listed low-risk fixes | Restarts, probe fixes, HPA nudges |
-| `autonomous` | Full loop within policy budget | Dev/staging, blue-green, on-call relief |
-
----
-
-## 📦 Install (Operator / GitOps)
-
-```bash
-helm repo add kubezilla https://ajeetraina.github.io/kubezilla
-helm install kubezilla kubezilla/kubezilla -n kubezilla-system --create-namespace
-```
+The `Agent` and `Incident` CRDs and a Helm chart are in the repo today; the in-cluster controller that reconciles them is on the [roadmap](ROADMAP.md).
 
 ```yaml
 apiVersion: agents.kubezilla.dev/v1alpha1
@@ -181,23 +194,14 @@ spec:
   sandbox:
     runtime: gvisor          # or kata
     ttlSeconds: 300
-  policyRef: payments-guardrails
 ```
+
+</details>
 
 ---
 
-## 🗺️ Roadmap
-
-KubeZilla is built in the open and aims for **CNCF Sandbox** donation. See **[ROADMAP.md](ROADMAP.md)**.
-
 ## 🤝 Contributing
 
-We ❤️ contributors — good first issues are labeled and mentored. Read **[CONTRIBUTING.md](CONTRIBUTING.md)** and our **[Code of Conduct](CODE_OF_CONDUCT.md)**.
-
-## 📄 License
+Issues and PRs are welcome — start with a [good first issue](https://github.com/ajeetraina/kubezilla/labels/good%20first%20issue) or the [v0.3 milestone](https://github.com/ajeetraina/kubezilla/milestone/1). See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Apache 2.0 — see [LICENSE](LICENSE).
-
-<div align="center">
-<sub>Built for the Kubernetes community. 🦖 Tame the chaos.</sub>
-</div>
