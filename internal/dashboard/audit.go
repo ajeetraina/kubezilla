@@ -1,61 +1,146 @@
 package dashboard
 
 import (
+	"errors"
 	"log"
-	"sync"
-	"time"
+	"net/http"
+	"os"
+	"strconv"
+
+	"github.com/ajeetraina/kubezilla/internal/audit"
+	"github.com/ajeetraina/kubezilla/internal/governance"
 )
 
-// AuditEntry records one action taken from the dashboard.
-type AuditEntry struct {
-	Time   time.Time `json:"time"`
-	Action string    `json:"action"`
-	Target string    `json:"target"`
-	User   string    `json:"user,omitempty"`
-	Result string    `json:"result"`
-	Error  string    `json:"error,omitempty"`
-}
-
-// auditLog keeps the most recent entries in memory and mirrors each one to
-// the process log, so actions survive in `kz dashboard` output even after the
-// in-memory ring rolls over.
+// auditLog is the dashboard's view of the hash-chained audit trail: every
+// action (allowed, failed or denied by policy) is sealed into the chain and
+// mirrored to the process log.
 type auditLog struct {
-	mu      sync.Mutex
-	entries []AuditEntry
-	max     int
+	log   *audit.Log
+	actor string
 }
 
-func newAuditLog(max int) *auditLog { return &auditLog{max: max} }
+func newAuditLog(l *audit.Log, actor string) *auditLog {
+	if l == nil {
+		l, _ = audit.Open("", 500)
+	}
+	return &auditLog{log: l, actor: actor}
+}
 
+// record audits a plain action by the person running the dashboard.
 func (a *auditLog) record(action, target string, err error) { a.recordAs("", action, target, err) }
 
-// recordAs records an action taken by a signed-in user (OIDC mode).
+// recordAs audits an action by a signed-in user (OIDC mode); an empty user
+// means the person running the dashboard.
 func (a *auditLog) recordAs(user, action, target string, err error) {
-	e := AuditEntry{Time: time.Now().UTC(), Action: action, Target: target, User: user, Result: "ok"}
+	e := audit.Entry{Action: action, Target: target, Actor: user}
 	if err != nil {
-		e.Result, e.Error = "failed", err.Error()
+		e.Result, e.Error = audit.ResultFailed, err.Error()
+		var de *governance.DeniedError
+		if errors.As(err, &de) {
+			e.Result, e.Rule = audit.ResultDenied, de.Decision.Rule
+		}
 	}
-	if user != "" {
-		log.Printf("audit: user=%q action=%s target=%s result=%s %s", e.User, e.Action, e.Target, e.Result, e.Error)
-	} else {
-		log.Printf("audit: action=%s target=%s result=%s %s", e.Action, e.Target, e.Result, e.Error)
-	}
+	a.recordEntry(e)
+}
 
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.entries = append(a.entries, e)
-	if len(a.entries) > a.max {
-		a.entries = a.entries[len(a.entries)-a.max:]
+// recordEntry audits a fully described entry.
+func (a *auditLog) recordEntry(e audit.Entry) {
+	if e.Source == "" {
+		e.Source = "dashboard"
+	}
+	if e.Actor == "" {
+		e.Actor = a.actor
+	}
+	sealed, err := a.log.Append(e)
+	if err != nil {
+		log.Printf("audit: could not persist entry: %v", err)
+	}
+	log.Printf("audit: #%d action=%s target=%s result=%s %s%s", sealed.Seq, sealed.Action, sealed.Target, sealed.Result, sealed.Rule, prefixed(" ", sealed.Error))
+}
+
+func (a *auditLog) list() []audit.Entry { return a.log.Recent() }
+
+func prefixed(p, s string) string {
+	if s == "" {
+		return ""
+	}
+	return p + s
+}
+
+// handleAuditExport downloads the audit trail as JSONL, CloudEvents or OTLP.
+// With a file-backed log the whole verified chain is exported; otherwise the
+// in-memory entries.
+func (s *Server) handleAuditExport(w http.ResponseWriter, r *http.Request) {
+	format := r.URL.Query().Get("format")
+	entries := []audit.Entry{}
+	verified := false
+	if s.opts.OIDC != nil {
+		// A shared dashboard exports only the signed-in user's own entries;
+		// the operator exports the full chain with kz audit export.
+		me := userOf(r.Context()).Name
+		rec := s.audit.list()
+		for i := len(rec) - 1; i >= 0; i-- {
+			if rec[i].Actor == me {
+				entries = append(entries, rec[i])
+			}
+		}
+		verified = true
+	} else if p := s.audit.log.Path(); p != "" {
+		f, err := os.Open(p)
+		if err == nil {
+			entries, err = audit.ReadAll(f)
+			f.Close()
+			if err != nil {
+				writeErr(w, http.StatusConflict, err)
+				return
+			}
+			verified = true
+		}
+	}
+	if !verified {
+		rec := s.audit.list()
+		for i := len(rec) - 1; i >= 0; i-- {
+			entries = append(entries, rec[i])
+		}
+	}
+	ext := map[string]string{audit.FormatOTLP: "otlp.json", audit.FormatCloudEvents: "cloudevents.jsonl"}[format]
+	if ext == "" {
+		ext = "jsonl"
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="kubezilla-audit.`+ext+`"`)
+	w.Header().Set("X-KubeZilla-Audit-Entries", strconv.Itoa(len(entries)))
+	if err := audit.Write(w, format, entries); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
 	}
 }
 
-// list returns entries newest first.
-func (a *auditLog) list() []AuditEntry {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	out := make([]AuditEntry, len(a.entries))
-	for i, e := range a.entries {
-		out[len(a.entries)-1-i] = e
+// handleAuditVerify checks the chain on disk.
+func (s *Server) handleAuditVerify(w http.ResponseWriter, _ *http.Request) {
+	p := s.audit.log.Path()
+	out := map[string]any{"path": p, "persistent": p != ""}
+	if p == "" {
+		out["ok"] = true
+		out["message"] = "the audit trail is kept in memory only (started with --audit-file \"\")"
+		writeJSON(w, out)
+		return
 	}
-	return out
+	f, err := os.Open(p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			out["ok"], out["entries"] = true, 0
+			writeJSON(w, out)
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	defer f.Close()
+	res, err := audit.Verify(f, nil)
+	out["entries"], out["lastHash"] = res.Entries, res.LastHash
+	out["ok"] = err == nil
+	if err != nil {
+		out["message"] = err.Error()
+	}
+	writeJSON(w, out)
 }

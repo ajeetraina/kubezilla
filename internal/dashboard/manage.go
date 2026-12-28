@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"github.com/ajeetraina/kubezilla/internal/governance"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,8 +58,7 @@ func (s *Server) handleApply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if !in.DryRun && !s.opts.EnableActions {
-		writeErr(w, http.StatusForbidden, errActionsDisabled)
+	if !in.DryRun && !s.allow(w, r, governance.ActionApply, "manifest") {
 		return
 	}
 	objs, err := decodeDocs(in.YAML)
@@ -400,8 +401,7 @@ func (s *Server) handleResourceYAML(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleResourceDelete(w http.ResponseWriter, r *http.Request) {
-	if !s.opts.EnableActions {
-		writeErr(w, http.StatusForbidden, errActionsDisabled)
+	if !s.allow(w, r, governance.ActionDelete, r.URL.Query().Get("resource")+" "+joinNS(r.URL.Query().Get("namespace"), r.URL.Query().Get("name"))) {
 		return
 	}
 	gvr, err := gvrFrom(r)
@@ -439,8 +439,7 @@ var restartable = map[string]schema.GroupVersionResource{
 }
 
 func (s *Server) handleScale(w http.ResponseWriter, r *http.Request) {
-	if !s.opts.EnableActions {
-		writeErr(w, http.StatusForbidden, errActionsDisabled)
+	if !s.allow(w, r, governance.ActionScale, r.PathValue("resource")+" "+r.PathValue("namespace")+"/"+r.PathValue("name")) {
 		return
 	}
 	gvr, ok := scalable[r.PathValue("resource")]
@@ -469,8 +468,7 @@ func (s *Server) handleScale(w http.ResponseWriter, r *http.Request) {
 // handleRestart does what `kubectl rollout restart` does: bump a pod-template
 // annotation so the controller rolls every pod.
 func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
-	if !s.opts.EnableActions {
-		writeErr(w, http.StatusForbidden, errActionsDisabled)
+	if !s.allow(w, r, governance.ActionScale, r.PathValue("resource")+" "+r.PathValue("namespace")+"/"+r.PathValue("name")) {
 		return
 	}
 	gvr, ok := restartable[r.PathValue("resource")]
@@ -490,8 +488,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleNamespaceCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.opts.EnableActions {
-		writeErr(w, http.StatusForbidden, errActionsDisabled)
+	if !s.allow(w, r, governance.ActionApply, "namespace") {
 		return
 	}
 	var in struct {

@@ -60,6 +60,13 @@ type SandboxRow struct {
 	Privileged bool      `json:"privileged"`
 	Pod        *PodRow   `json:"pod,omitempty"`
 	Warnings   []string  `json:"warnings,omitempty"`
+	// Expires is spec.shutdownTime; Mode is spec.operatingMode.
+	Expires *time.Time `json:"expires,omitempty"`
+	Mode    string     `json:"mode,omitempty"`
+	// Network and Template are set for sandboxes made in Sandbox Studio.
+	Network  string `json:"network,omitempty"`
+	Template string `json:"template,omitempty"`
+	Managed  bool   `json:"managed"`
 }
 
 // ObjectRow is a generic row for claims, templates and warm pools.
@@ -154,6 +161,15 @@ func sandboxRow(u *unstructured.Unstructured, pod *corev1.Pod) SandboxRow {
 		Ready:     "Unknown",
 	}
 	row.Ready, row.Reason, row.Message = readyCondition(u)
+	if v, _, _ := unstructured.NestedString(u.Object, "spec", "shutdownTime"); v != "" {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			row.Expires = &t
+		}
+	}
+	row.Mode, _, _ = unstructured.NestedString(u.Object, "spec", "operatingMode")
+	labels := u.GetLabels()
+	row.Managed = labels[labelManagedBy] == "kubezilla"
+	row.Network, row.Template = labels[labelNetwork], labels[labelTemplate]
 	if r, found, _ := unstructured.NestedInt64(u.Object, "spec", "replicas"); found {
 		row.Replicas = &r
 	}

@@ -1,0 +1,30 @@
+# KubeZilla governance policy. Use it with: kz dashboard --policy policy.yaml
+apiVersion: kubezilla.dev/v1alpha1
+kind: Policy
+metadata:
+  name: team-default
+models:
+  # Only models on this machine or a private network may see cluster data.
+  localOnly: false
+  # allowedProviders: [anthropic, docker-model-runner, ollama]
+actions:
+  # Turn whole actions off: exec, apply, delete, scale, fix, sandbox.create
+  deny: []
+  # Limit Fix it to these strategies (empty = all).
+  allowedStrategies: []
+sandboxes:
+  # Only these images (path patterns; "registry/*" covers everything below it).
+  allowedImages:
+    - "dhi.io/*"
+    - "docker.io/library/*"
+  requireDigest: false
+  defaultTTL: 1h
+  maxTTL: 8h
+  maxCPU: "2"
+  maxMemory: 4Gi
+  # none = no traffic at all; web = DNS + HTTP(S) to the internet, nothing in the cluster.
+  networkModes: [none, web]
+  defaultNetwork: none
+  # Refuse sandboxes that would share the node kernel (needs gVisor or Kata).
+  requireKernelIsolation: false
+  # allowedNamespaces: [sandboxes]

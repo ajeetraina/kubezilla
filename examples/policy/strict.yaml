@@ -1,0 +1,24 @@
+# A strict policy for shared or regulated clusters:
+#  - only local models may see cluster data
+#  - no deletes, no shells; Fix it limited to the narrowest strategies
+#  - sandboxes only from hardened images, pinned by digest, with their own kernel
+apiVersion: kubezilla.dev/v1alpha1
+kind: Policy
+metadata:
+  name: strict
+models:
+  localOnly: true
+actions:
+  deny: [delete, exec]
+  allowedStrategies: [probe-port-mismatch, image-pull-rollback]
+sandboxes:
+  allowedImages: ["dhi.io/*"]
+  requireDigest: true
+  defaultTTL: 30m
+  maxTTL: 2h
+  maxCPU: "1"
+  maxMemory: 2Gi
+  networkModes: [none]
+  defaultNetwork: none
+  requireKernelIsolation: true
+  allowedNamespaces: [sandboxes]

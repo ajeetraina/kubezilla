@@ -100,6 +100,22 @@
         source: "redis@20.2.1", revision: "20.2.1", ready: "False", reason: "UpgradeFailed", message: "Helm upgrade failed: context deadline exceeded", helmRelease: "shop/redis", resources: [] },
     ],
   };
+  const DEMO_POLICY = { apiVersion: "kubezilla.dev/v1alpha1", kind: "Policy", metadata: { name: "default" }, source: "built-in", models: {}, actions: {},
+    sandboxes: { defaultTTL: "1h", maxTTL: "24h", maxCPU: "4", maxMemory: "8Gi", defaultNetwork: "none" } };
+  const DEMO_TEMPLATES = [
+    { id: "python", title: "Python", image: "python:3.13-slim", description: "Python 3.13 with pip, for notebooks, scripts and agent tools.", shell: "bash", cpu: "1", memory: "1Gi" },
+    { id: "node", title: "Node.js", image: "node:22-slim", description: "Node.js 22 LTS with npm, for JavaScript agents and MCP servers.", shell: "bash", cpu: "1", memory: "1Gi" },
+    { id: "ubuntu", title: "Ubuntu", image: "ubuntu:24.04", description: "A general-purpose Ubuntu 24.04 shell.", shell: "bash", cpu: "500m", memory: "512Mi" },
+    { id: "alpine", title: "Alpine", image: "alpine:3.21", description: "A tiny BusyBox shell that starts in a second.", shell: "sh", cpu: "250m", memory: "256Mi" },
+    { id: "custom", title: "Custom image", image: "", description: "Any image the policy allows.", shell: "sh", cpu: "500m", memory: "512Mi" },
+  ];
+  function studioPreview(b) {
+    const t = DEMO_TEMPLATES.find((x) => x.id === (b.template || "python")) || DEMO_TEMPLATES[0];
+    const name = b.name || `${t.id}-demo1`, ns = b.namespace || "default", net = b.network || "none";
+    const yaml = `apiVersion: agents.x-k8s.io/v1beta1\nkind: Sandbox\nmetadata:\n  name: ${name}\n  namespace: ${ns}\n  labels: {app.kubernetes.io/managed-by: kubezilla, kubezilla.dev/network: ${net}}\nspec:\n  shutdownPolicy: Delete\n  shutdownTime: "${new Date(Date.now() + (b.ttlMinutes || 60) * 60000).toISOString().slice(0, 19)}Z"\n  podTemplate:\n    spec:\n      automountServiceAccountToken: false\n      securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}\n      containers:\n      - name: sandbox\n        image: ${b.image || t.image}\n        resources: {limits: {cpu: "${b.cpu || t.cpu}", memory: ${b.memory || t.memory}}}\n        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}\n` +
+      (net === "open" ? "" : `---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: kz-sandbox-${name}, namespace: ${ns}}\nspec:\n  podSelector: {matchLabels: {kubezilla.dev/sandbox: ${name}}}\n  policyTypes: [Ingress, Egress]\n  ingress: []\n  egress: ${net === "web" ? "[DNS to kube-dns, TCP 80/443 to the internet except private ranges]" : "[]"}\n`);
+    return { namespace: ns, name, yaml, decision: { allowed: true }, isolation: { kind: "runc", kernelIsolated: false }, request: { ...b, network: net, ttlMinutes: b.ttlMinutes || 60 } };
+  }
 
   async function route(F, method, url, body) {
     const u = new URL(url, location.href);
@@ -132,6 +148,18 @@
         return r ? json(r) : json({ error: "no such release" }, 404);
       }
       if (p === "/api/gitops") return json(DEMO_GITOPS);
+      if (p === "/api/studio") return json({ agentAPI: { installed: true, coreVersion: "v1beta1" }, installHint: "", templates: DEMO_TEMPLATES,
+        isolation: { kind: "runc", kernelIsolated: false, message: "In your cluster KubeZilla picks gVisor or Kata when a RuntimeClass exists; everything else is locked down either way." },
+        rules: DEMO_POLICY.sandboxes, defaultTTL: 60, maxTTL: 1440, canCreate: true, networkModes: ["none", "web", "open"],
+        docker: { available: false, reason: "Docker Sandboxes (microVMs) appear here when you run kz dashboard on your own machine with the sbx CLI installed." } });
+      if (p === "/api/studio/usage") return json({ rates: { cpuHour: 0.0316, memGiBHour: 0.0042, gpuHour: 2.48, currency: "USD" }, sandboxes: [], metrics: false });
+      if (p === "/api/sbx") return json({ status: { available: false, reason: "Docker Sandboxes (microVMs) appear here when you run kz dashboard on your own machine with the sbx CLI installed." }, sandboxes: [] });
+      if (p === "/api/audit/verify") return json({ ok: true, persistent: false, message: "The demo keeps its audit trail in memory." });
+      if (p === "/api/governance") {
+        const acts = { exec: true, apply: true, delete: true, scale: true, fix: true, "sandbox.create": true };
+        return json({ policy: DEMO_POLICY, actions: acts, decisions: state.audit, audit: { entries: state.audit.length, denied: 0, failed: 0, persistent: false } });
+      }
+
     }
     if (method === "POST") {
       if ((m = p.match(/^\/api\/pods\/[^/]+\/([^/]+)\/chat$/))) {
@@ -150,6 +178,11 @@
       if ((m = p.match(/^\/api\/fix\/([^/]+)\/apply$/))) {
         state.fix = { job: { ...F.fix.plan, id: m[1] }, started: Date.now() };
         return json(fixStatus(F));
+      }
+      if (p === "/api/studio/sandboxes") {
+        const r = studioPreview(body);
+        if (!body.dryRun) audit("CreateSandbox (demo — nothing created)", `sandboxes ${r.namespace}/${r.name}`);
+        return json(r);
       }
       if (p === "/api/apply") return json(applyYAML(body));
       if (p === "/api/namespaces") { audit("CreateNamespace (demo)", body.name); return json({ result: "created" }); }

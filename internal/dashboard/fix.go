@@ -1,6 +1,10 @@
 package dashboard
 
 import (
+	"github.com/ajeetraina/kubezilla/internal/audit"
+
+	"github.com/ajeetraina/kubezilla/internal/governance"
+
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -122,11 +126,17 @@ func (s *Server) handleFixPlan(w http.ResponseWriter, r *http.Request) {
 
 // handleFixApply runs an approved plan in the background.
 func (s *Server) handleFixApply(w http.ResponseWriter, r *http.Request) {
-	if !s.opts.EnableActions {
-		writeErr(w, http.StatusForbidden, errActionsDisabled)
+	id := r.PathValue("id")
+	if snap, ok := s.fixes.snapshot(id); ok {
+		if d := s.policy.Strategy(snap.Strategy); !d.Allowed {
+			s.audit.record("Fix:"+snap.Strategy, fmt.Sprintf("deployments %s/%s", snap.Namespace, snap.Deployment), d.Err())
+			writeErr(w, http.StatusForbidden, d.Err())
+			return
+		}
+	}
+	if !s.allow(w, r, governance.ActionFix, "plan "+id) {
 		return
 	}
-	id := r.PathValue("id")
 	s.fixes.mu.Lock()
 	j, ok := s.fixes.jobs[id]
 	if !ok {
@@ -171,7 +181,9 @@ func (s *Server) handleFixApply(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, snap)
 }
 
-// runFix is the real executor: the same path `kz demo` uses.
+// runFix is the real executor: the same path `kz demo` uses. The change is
+// stamped with the plan, strategy, approver and the short-lived identity that
+// applied it, and the audit entry records the same.
 func (s *Server) runFix(j *fixJob) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
@@ -179,15 +191,32 @@ func (s *Server) runFix(j *fixJob) error {
 	if kc == nil {
 		kc = s.kc(ctx)
 	}
-	outcome, err := sandbox.Run(ctx, kc, j.Plan, sandbox.RunOptions{}, func(e sandbox.Event) {
+	approver := j.user
+	if approver == "" {
+		approver = s.opts.Actor
+	}
+	entry := audit.Entry{Plan: j.ID, Strategy: j.Strategy, Actor: j.user, Target: fmt.Sprintf("deployments %s/%s", j.Namespace, j.Deployment)}
+	opts := sandbox.RunOptions{TrustDomain: s.opts.TrustDomain, Attribution: map[string]string{
+		remediation.AnnotationPlan:       j.ID,
+		remediation.AnnotationStrategy:   j.Strategy,
+		remediation.AnnotationApprovedBy: approver,
+	}}
+	outcome, err := sandbox.Run(ctx, kc, j.Plan, opts, func(e sandbox.Event) {
 		s.fixes.mu.Lock()
 		j.Events = append(j.Events, e)
+		if e.Identity != "" {
+			entry.Identity, entry.SPIFFE = e.Identity, e.SPIFFE
+		}
 		s.fixes.mu.Unlock()
 	})
 	s.fixes.mu.Lock()
 	j.State = string(outcome)
 	s.fixes.mu.Unlock()
-	s.audit.recordAs(j.user, "Fix:"+j.Strategy+"→"+string(outcome), fmt.Sprintf("deployments %s/%s", j.Namespace, j.Deployment), err)
+	entry.Action = "Fix:" + j.Strategy + "→" + string(outcome)
+	if err != nil {
+		entry.Result, entry.Error = audit.ResultFailed, err.Error()
+	}
+	s.audit.recordEntry(entry)
 	return err
 }
 

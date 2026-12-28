@@ -24,6 +24,8 @@ import (
 
 	"github.com/ajeetraina/kubezilla/internal/agent"
 	"github.com/ajeetraina/kubezilla/internal/analyzer"
+	"github.com/ajeetraina/kubezilla/internal/audit"
+	"github.com/ajeetraina/kubezilla/internal/governance"
 	"github.com/ajeetraina/kubezilla/internal/kube"
 	"github.com/ajeetraina/kubezilla/internal/llm"
 	"github.com/ajeetraina/kubezilla/internal/version"
@@ -59,6 +61,17 @@ type Options struct {
 	NewClients func(kubeconfig, context string) (*kube.Clients, error)
 	// OIDC turns on login and per-user impersonation (in-cluster mode).
 	OIDC *OIDCConfig
+	// Policy governs models, actions and sandboxes; nil means the built-in
+	// default policy.
+	Policy *governance.Policy
+	// Audit is the hash-chained audit trail; nil keeps it in memory.
+	Audit *audit.Log
+	// Actor names the person running the dashboard, for the audit trail.
+	Actor string
+	// TrustDomain is used for SPIFFE IDs of remediation identities.
+	TrustDomain string
+	// CostRates prices sandbox resources; nil uses DefaultCostRates.
+	CostRates *CostRates
 }
 
 // Server is the dashboard HTTP server.
@@ -74,11 +87,17 @@ type Server struct {
 	switchMu sync.Mutex // serialises context switches
 	auth     *authenticator
 	users    *userClients
+	policy   *governance.Policy
+	sbx      *sbxBackend
 }
 
 // New builds a Server.
 func New(clients *kube.Clients, opts Options) *Server {
-	s := &Server{opts: opts, audit: newAuditLog(500), llm: newLLMStore(), fixes: newFixStore(), users: newUserClients(), forwards: newForwardStore()}
+	if opts.Policy == nil {
+		opts.Policy = governance.Default()
+	}
+	s := &Server{opts: opts, audit: newAuditLog(opts.Audit, opts.Actor), llm: newLLMStore(), fixes: newFixStore(),
+		users: newUserClients(), forwards: newForwardStore(), policy: opts.Policy, sbx: newSbxBackend(IsLoopback(opts.Addr) && opts.OIDC == nil)}
 	s.cur.Store(newCluster(clients, opts.Context))
 	return s
 }
@@ -97,6 +116,22 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/findings", s.handleFindings)
 	mux.HandleFunc("POST /api/diagnose", s.handleDiagnose)
 	mux.HandleFunc("GET /api/audit", s.handleAudit)
+	mux.HandleFunc("GET /api/audit/export", s.handleAuditExport)
+	mux.HandleFunc("GET /api/audit/verify", s.handleAuditVerify)
+	mux.HandleFunc("GET /api/governance", s.handleGovernance)
+
+	// Sandbox Studio: governed sandboxes on Kubernetes and Docker Sandboxes.
+	mux.HandleFunc("GET /api/studio", s.handleStudio)
+	mux.HandleFunc("POST /api/studio/sandboxes", s.handleStudioCreate)
+	mux.HandleFunc("POST /api/studio/sandboxes/{namespace}/{name}/{op}", s.handleStudioOp)
+	mux.HandleFunc("POST /api/studio/templates", s.handleStudioSaveTemplate)
+	mux.HandleFunc("POST /api/studio/warmpools", s.handleStudioWarmPool)
+	mux.HandleFunc("POST /api/studio/claims", s.handleStudioClaim)
+	mux.HandleFunc("GET /api/studio/usage", s.handleStudioUsage)
+	mux.HandleFunc("GET /api/sbx", s.handleSbxList)
+	mux.HandleFunc("POST /api/sbx/sandboxes", s.handleSbxCreate)
+	mux.HandleFunc("POST /api/sbx/sandboxes/{name}/{op}", s.handleSbxOp)
+	mux.HandleFunc("GET /api/sbx/sandboxes/{name}/exec", s.handleSbxExec)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 
 	// Talk to the pod / the cluster, and a real shell.
@@ -250,6 +285,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"version":        version.Version,
 		"enableActions":  s.opts.EnableActions,
 		"agentAPI":       discoverAgentAPI(s.kc(ctx).Typed.Discovery()),
+		"policy":         s.policySummary(),
 	}
 	if c := s.cur.Load().clients.Config; c != nil {
 		cfg["server"] = c.Host
@@ -399,11 +435,10 @@ func (s *Server) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePodDelete(w http.ResponseWriter, r *http.Request) {
-	if !s.opts.EnableActions {
-		writeErr(w, http.StatusForbidden, errActionsDisabled)
+	ns, name := r.PathValue("namespace"), r.PathValue("name")
+	if !s.allow(w, r, governance.ActionDelete, "Pod "+ns+"/"+name) {
 		return
 	}
-	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	err := s.kc(r.Context()).Typed.CoreV1().Pods(ns).Delete(r.Context(), name, metav1.DeleteOptions{})
 	s.recordAudit(r.Context(), "DeletePod", "Pod "+ns+"/"+name, err)
 	if err != nil {
@@ -463,7 +498,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 		me := userOf(r.Context()).Name
 		mine := entries[:0]
 		for _, e := range entries {
-			if e.User == me {
+			if e.Actor == me {
 				mine = append(mine, e)
 			}
 		}

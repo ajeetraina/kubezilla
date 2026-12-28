@@ -26,8 +26,10 @@ const minTokenTTL = 10 * time.Minute
 // declared in its RBAC — nothing more — and expires on its own.
 type ScopedCredentials struct {
 	ServiceAccount string
-	Namespace      string
-	ExpiresAt      time.Time
+	// Username is the Kubernetes username the token authenticates as.
+	Username  string
+	Namespace string
+	ExpiresAt time.Time
 	// Config authenticates only with the scoped token: the caller's own
 	// client certificates and tokens are stripped.
 	Config *rest.Config
@@ -39,6 +41,12 @@ type ScopedCredentials struct {
 // the given rules, and issues a short-lived token for it. Call Revoke when the
 // plan is done: deleting the ServiceAccount invalidates the token at once.
 func MintScoped(ctx context.Context, client kubernetes.Interface, base *rest.Config, namespace string, rules []remediation.RBAC, ttl time.Duration) (*ScopedCredentials, error) {
+	return mintScoped(ctx, client, base, namespace, rules, ttl, nil)
+}
+
+// mintScoped is MintScoped with extra labels (e.g. the plan ID) on the
+// ServiceAccount, Role and RoleBinding.
+func mintScoped(ctx context.Context, client kubernetes.Interface, base *rest.Config, namespace string, rules []remediation.RBAC, ttl time.Duration, extra map[string]string) (*ScopedCredentials, error) {
 	if len(rules) == 0 {
 		return nil, errors.New("no RBAC rules to scope to")
 	}
@@ -54,8 +62,14 @@ func MintScoped(ctx context.Context, client kubernetes.Interface, base *rest.Con
 		"app.kubernetes.io/managed-by": "kubezilla",
 		"kubezilla.dev/purpose":        "remediation",
 	}}
+	for k, v := range extra {
+		if _, reserved := meta.Labels[k]; !reserved && v != "" {
+			meta.Labels[k] = v
+		}
+	}
 
-	s := &ScopedCredentials{ServiceAccount: name, Namespace: namespace, client: client}
+	s := &ScopedCredentials{ServiceAccount: name, Namespace: namespace, client: client,
+		Username: "system:serviceaccount:" + namespace + ":" + name}
 	fail := func(err error) (*ScopedCredentials, error) {
 		_ = s.Revoke(context.Background())
 		return nil, err
