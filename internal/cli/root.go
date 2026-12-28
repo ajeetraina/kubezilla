@@ -31,7 +31,8 @@ Start with:
   kz diagnose -n ns     # AI root-cause analysis
   kz agent run -n ns    # the full, sandboxed loop
   kz aibom              # every model, agent and MCP server (AI-BOM)
-  kz dashboard          # Pods + AI agents in one web UI`,
+  kz dashboard          # Pods + AI agents in one web UI
+  kz mcp                # let IDE agents use the cluster, safely`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -49,6 +50,8 @@ Start with:
 		newAgentCommand(gf),
 		newDashboardCommand(gf),
 		newDemoCommand(gf),
+		newMCPCommand(gf),
+		newFixCommand(gf),
 	)
 	return root
 }

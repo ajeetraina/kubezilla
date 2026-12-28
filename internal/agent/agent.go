@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -82,13 +83,20 @@ func (a *Agent) Diagnose(ctx context.Context, scope analyzer.Scope) (*Diagnosis,
 	findings, err := a.Observe(ctx, scope)
 	if err != nil {
 		// Analyzer errors are non-fatal; we still reason over what we got.
-		fmt.Printf("warning: some analyzers failed: %v\n", err)
+		// Stderr, so a stdio protocol on stdout (kz mcp) stays clean.
+		fmt.Fprintf(os.Stderr, "warning: some analyzers failed: %v\n", err)
 	}
+	return a.Reason(ctx, findings), nil
+}
 
+// Reason asks the LLM for a root-cause hypothesis over the given findings.
+// It never fails: when the model is unavailable the findings are returned
+// with a summary saying so.
+func (a *Agent) Reason(ctx context.Context, findings []analyzer.Finding) *Diagnosis {
 	d := &Diagnosis{Findings: findings}
 	if len(findings) == 0 {
 		d.Summary = "No problems detected. 🦖 Cluster looks healthy in scope."
-		return d, nil
+		return d
 	}
 
 	resp, err := a.llm.Complete(ctx, llm.Request{
@@ -99,19 +107,19 @@ func (a *Agent) Diagnose(ctx context.Context, scope analyzer.Scope) (*Diagnosis,
 	if err != nil {
 		// Reasoning is best-effort; findings are still useful on their own.
 		d.Summary = fmt.Sprintf("%d finding(s) detected. LLM reasoning unavailable: %v", len(findings), err)
-		return d, nil
+		return d
 	}
 
 	d.Model = resp.Model
 	var hyp hypothesis
 	if perr := json.Unmarshal([]byte(extractJSON(resp.Text)), &hyp); perr != nil {
 		d.Summary = resp.Text
-		return d, nil
+		return d
 	}
 	d.Summary = hyp.Summary
 	d.RootCause = hyp.RootCause
 	d.Confidence = hyp.Confidence
-	return d, nil
+	return d
 }
 
 // reasonSystemPrompt instructs the model to act as an SRE and return structured

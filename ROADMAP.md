@@ -40,7 +40,7 @@ KubeZilla is built in the open and aims for **CNCF Sandbox** donation. Dates are
 - [ ] `kubectl get incidents` UX
 
 ## v0.5 — "Ecosystem"
-- [ ] MCP server (drive KubeZilla from Claude Desktop / Cursor / IDEs)
+- [x] MCP server (drive KubeZilla from Claude Desktop / Cursor / IDEs) — `kz mcp`, human-approved `kz fix apply`
 - [ ] Slack / Teams approval bot
 - [ ] Argo CD + Backstage integrations
 - [ ] Strategy marketplace (community-contributed, signed remediation strategies)

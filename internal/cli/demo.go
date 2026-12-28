@@ -145,16 +145,11 @@ func runDemo(ctx context.Context, gf *globalFlags, ns string, yes, keep bool) (e
 	if sandbox.Available(ctx, clients.Dynamic) {
 		fmt.Println("   🔒 Agent Sandbox is installed; this demo applies from the CLI with the scoped token (in-sandbox executor: see ROADMAP.md)")
 	}
-	icons := map[string]string{"mint": "🔑", "apply": "✏️ ", "scope": "🛡️ ", "verify": "🔎", "rollback": "↩️ ", "revoke": "🔑", "done": "✅", "error": "❌"}
 	outcome, err := sandbox.Run(ctx, clients, plan, sandbox.RunOptions{}, func(e sandbox.Event) {
 		if e.Kind == "verify" && e.OK {
 			step(7, "Verifying: rollout complete and pods stable for 30s")
 		}
-		icon := icons[e.Kind]
-		if !e.OK {
-			icon = "❌"
-		}
-		fmt.Printf("   %s %s\n", icon, e.Message)
+		printRunEvent(e)
 	})
 	if outcome != sandbox.OutcomeVerified {
 		return fmt.Errorf("remediation %s: %w", outcome, err)
@@ -173,6 +168,17 @@ func runDemo(ctx context.Context, gf *globalFlags, ns string, yes, keep bool) (e
 
 	fmt.Println("\n🦖 Fixed: detected, diagnosed, planned, approved, applied with least privilege, verified.")
 	return nil
+}
+
+var runIcons = map[string]string{"mint": "🔑", "apply": "✏️ ", "scope": "🛡️ ", "verify": "🔎", "rollback": "↩️ ", "revoke": "🔑", "done": "✅", "error": "❌"}
+
+// printRunEvent prints one sandbox.Run step the way kz demo and kz fix apply show it.
+func printRunEvent(e sandbox.Event) {
+	icon := runIcons[e.Kind]
+	if !e.OK {
+		icon = "❌"
+	}
+	fmt.Printf("   %s %s\n", icon, e.Message)
 }
 
 func step(n int, title string) { fmt.Printf("\n[%d/8] %s\n", n, title) }
