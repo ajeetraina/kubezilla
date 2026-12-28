@@ -176,5 +176,5 @@ func (p *ollamaProvider) Complete(ctx context.Context, req Request) (*Response, 
 	if out.Error != "" {
 		return nil, fmt.Errorf("ollama: %s", out.Error)
 	}
-	return &Response{Text: out.Message.Content, Model: p.model}, nil
+	return &Response{Text: stripThinking(out.Message.Content), Model: p.model}, nil
 }

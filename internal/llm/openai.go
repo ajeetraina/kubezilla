@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -23,10 +24,15 @@ func newOpenAI(model string, cfg Config) *openAIProvider {
 	return &openAIProvider{
 		model:   model,
 		apiKey:  firstNonEmpty(cfg.APIKey, os.Getenv("OPENAI_API_KEY")),
-		baseURL: firstNonEmpty(cfg.BaseURL, os.Getenv("OPENAI_BASE_URL"), "https://api.openai.com/v1"),
+		baseURL: strings.TrimRight(firstNonEmpty(cfg.BaseURL, os.Getenv("OPENAI_BASE_URL"), defaultOpenAIBaseURL), "/"),
 		http:    &http.Client{Timeout: 120 * time.Second},
 	}
 }
+
+// defaultOpenAIBaseURL is OpenAI itself. Any other base URL is an
+// OpenAI-compatible server (Docker Model Runner, LM Studio, vLLM, Hugging Face,
+// llama.cpp, ...), where an API key is optional.
+const defaultOpenAIBaseURL = "https://api.openai.com/v1"
 
 func (p *openAIProvider) Name() string { return "openai" }
 
@@ -59,7 +65,7 @@ type openAIResp struct {
 }
 
 func (p *openAIProvider) Complete(ctx context.Context, req Request) (*Response, error) {
-	if p.apiKey == "" {
+	if p.apiKey == "" && p.baseURL == defaultOpenAIBaseURL {
 		return nil, fmt.Errorf("openai: OPENAI_API_KEY is not set")
 	}
 
@@ -80,35 +86,63 @@ func (p *openAIProvider) Complete(ctx context.Context, req Request) (*Response, 
 	if req.JSON {
 		body.ResponseFormat = &openAIFormat{Type: "json_object"}
 	}
-
-	buf, err := json.Marshal(body)
+	out, status, err := p.send(ctx, body)
+	if err != nil && body.ResponseFormat != nil && strings.Contains(err.Error(), "response_format") {
+		// Some OpenAI-compatible servers reject JSON mode; the prompt still
+		// asks for JSON, so retry without it.
+		body.ResponseFormat = nil
+		out, status, err = p.send(ctx, body)
+	}
 	if err != nil {
 		return nil, err
+	}
+	if len(out.Choices) == 0 {
+		return nil, fmt.Errorf("openai: empty response (status %d)", status)
+	}
+	model := out.Model
+	if model == "" || strings.Contains(model, ".gguf") || strings.HasPrefix(model, "/") {
+		model = p.model // local runners may report a file path
+	}
+	return &Response{Text: stripThinking(out.Choices[0].Message.Content), Model: model}, nil
+}
+
+func (p *openAIProvider) send(ctx context.Context, body openAIReq) (*openAIResp, int, error) {
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, p.baseURL+"/chat/completions", bytes.NewReader(buf))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	httpReq.Header.Set("content-type", "application/json")
-	httpReq.Header.Set("authorization", "Bearer "+p.apiKey)
+	if p.apiKey != "" {
+		httpReq.Header.Set("authorization", "Bearer "+p.apiKey)
+	}
 
 	resp, err := p.http.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("openai: request failed: %w", err)
+		return nil, 0, fmt.Errorf("openai: request to %s failed: %w", p.baseURL, err)
 	}
 	defer resp.Body.Close()
 
 	raw, _ := io.ReadAll(resp.Body)
 	var out openAIResp
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("openai: decode response (status %d): %w", resp.StatusCode, err)
+		return nil, resp.StatusCode, fmt.Errorf("openai: decode response (status %d): %s", resp.StatusCode, snippet(raw))
 	}
 	if out.Error != nil {
-		return nil, fmt.Errorf("openai: %s", out.Error.Message)
+		return nil, resp.StatusCode, fmt.Errorf("openai: %s", out.Error.Message)
 	}
-	if len(out.Choices) == 0 {
-		return nil, fmt.Errorf("openai: empty response (status %d)", resp.StatusCode)
+	return &out, resp.StatusCode, nil
+}
+
+// snippet trims a raw error body for display.
+func snippet(b []byte) string {
+	s := strings.TrimSpace(string(b))
+	if len(s) > 200 {
+		s = s[:200] + "…"
 	}
-	return &Response{Text: out.Choices[0].Message.Content, Model: out.Model}, nil
+	return s
 }

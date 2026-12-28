@@ -7,8 +7,8 @@ import (
 
 func TestInferProvider(t *testing.T) {
 	cases := map[string]string{
-		"claude-opus-4-8":   "anthropic",
-		"claude-sonnet-4-6": "anthropic",
+		"claude-opus-5-5":   "anthropic",
+		"claude-sonnet-5-5": "anthropic",
 		"gpt-4o":            "openai",
 		"o3-mini":           "openai",
 		"gemini-2.5-pro":    "gemini",
@@ -42,5 +42,19 @@ func TestMockProvider_JSON(t *testing.T) {
 	}
 	if resp.Text == "" {
 		t.Fatal("mock returned empty JSON")
+	}
+}
+
+func TestStripThinking(t *testing.T) {
+	cases := map[string]string{
+		"<think>\nhmm\n</think>\n\nHello":     "Hello",
+		"plain answer":                        "plain answer",
+		"<think>never finished":               "",
+		"a<think>x</think>b<think>y</think>c": "abc",
+	}
+	for in, want := range cases {
+		if got := stripThinking(in); got != want {
+			t.Errorf("stripThinking(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

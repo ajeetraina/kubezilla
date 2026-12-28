@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ajeetraina/kubezilla/internal/agent"
@@ -28,6 +29,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/restmapper"
 )
 
 //go:embed ui
@@ -50,11 +52,15 @@ type Server struct {
 	clients *kube.Clients
 	opts    Options
 	audit   *auditLog
+	llm     *llmStore
+
+	mapperOnce sync.Once
+	mapper     *restmapper.DeferredDiscoveryRESTMapper
 }
 
 // New builds a Server.
 func New(clients *kube.Clients, opts Options) *Server {
-	return &Server{clients: clients, opts: opts, audit: newAuditLog(500)}
+	return &Server{clients: clients, opts: opts, audit: newAuditLog(500), llm: newLLMStore()}
 }
 
 // Handler returns the HTTP handler with all routes and safety middleware.
@@ -70,6 +76,33 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/findings", s.handleFindings)
 	mux.HandleFunc("POST /api/diagnose", s.handleDiagnose)
 	mux.HandleFunc("GET /api/audit", s.handleAudit)
+	mux.HandleFunc("GET /api/events", s.handleEvents)
+
+	// Talk to the pod / the cluster, and a real shell.
+	mux.HandleFunc("POST /api/pods/{namespace}/{name}/chat", s.handlePodChat)
+	mux.HandleFunc("POST /api/chat", s.handleClusterChat)
+	mux.HandleFunc("GET /api/pods/{namespace}/{name}/exec", s.handlePodExec)
+
+	// Manage: apply YAML, any resource kind, workload actions.
+	mux.HandleFunc("POST /api/apply", s.handleApply)
+	mux.HandleFunc("GET /api/kinds", s.handleKinds)
+	mux.HandleFunc("GET /api/resources", s.handleResources)
+	mux.HandleFunc("GET /api/resource/yaml", s.handleResourceYAML)
+	mux.HandleFunc("POST /api/resource/delete", s.handleResourceDelete)
+	mux.HandleFunc("POST /api/workloads/{resource}/{namespace}/{name}/scale", s.handleScale)
+	mux.HandleFunc("POST /api/workloads/{resource}/{namespace}/{name}/restart", s.handleRestart)
+	mux.HandleFunc("POST /api/namespaces", s.handleNamespaceCreate)
+
+	// Visualize.
+	mux.HandleFunc("GET /api/topology", s.handleTopology)
+	mux.HandleFunc("GET /api/metrics", s.handleMetrics)
+
+	// Bring your own model.
+	mux.HandleFunc("GET /api/llm/presets", s.handleLLMPresets)
+	mux.HandleFunc("GET /api/llm/settings", s.handleLLMSettingsGet)
+	mux.HandleFunc("POST /api/llm/settings", s.handleLLMSettingsSet)
+	mux.HandleFunc("POST /api/llm/test", s.handleLLMTest)
+	mux.HandleFunc("POST /api/llm/models", s.handleLLMModels)
 
 	static, _ := fs.Sub(uiFS, "ui")
 	mux.Handle("GET /", http.FileServerFS(static))
@@ -120,7 +153,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 	loopback := IsLoopback(s.opts.Addr)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 
@@ -128,7 +161,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 			http.Error(w, "forbidden host", http.StatusForbidden)
 			return
 		}
-		if r.Method == http.MethodPost {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if r.Header.Get("X-KubeZilla") != "1" {
 				http.Error(w, "missing X-KubeZilla header", http.StatusForbidden)
 				return
@@ -312,7 +345,7 @@ func (s *Server) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePodDelete(w http.ResponseWriter, r *http.Request) {
 	if !s.opts.EnableActions {
-		writeErr(w, http.StatusForbidden, errors.New("actions are disabled; restart with `kz dashboard --enable-actions`"))
+		writeErr(w, http.StatusForbidden, errActionsDisabled)
 		return
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
@@ -346,11 +379,7 @@ func (s *Server) handleFindings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDiagnose(w http.ResponseWriter, r *http.Request) {
-	if s.opts.NewProvider == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("no LLM provider configured"))
-		return
-	}
-	provider, err := s.opts.NewProvider()
+	provider, err := s.provider()
 	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, err)
 		return

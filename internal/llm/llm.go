@@ -55,7 +55,7 @@ type Provider interface {
 
 // Config selects and configures a provider.
 type Config struct {
-	// Model is the model id, e.g. "claude-opus-4-8". The provider is inferred
+	// Model is the model id, e.g. "claude-opus-5-5". The provider is inferred
 	// from the model prefix unless Provider is set explicitly.
 	Model string
 	// Provider forces a backend ("anthropic", "openai", "gemini", "ollama",
@@ -68,7 +68,7 @@ type Config struct {
 }
 
 // DefaultModel is the recommended default: the latest, most capable Claude.
-const DefaultModel = "claude-opus-4-8"
+const DefaultModel = "claude-opus-5-5"
 
 // New builds a Provider from config and environment, applying sensible defaults.
 //
@@ -132,4 +132,23 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// stripThinking removes the <think>…</think> block that reasoning models
+// (Qwen3, DeepSeek-R1, ...) served by local runners put before their answer.
+func stripThinking(s string) string {
+	for {
+		start := strings.Index(s, "<think>")
+		if start < 0 {
+			break
+		}
+		end := strings.Index(s[start:], "</think>")
+		if end < 0 {
+			// Unterminated: the budget ran out mid-thought; drop it.
+			s = s[:start]
+			break
+		}
+		s = s[:start] + s[start+end+len("</think>"):]
+	}
+	return strings.TrimSpace(s)
 }

@@ -10,32 +10,40 @@ KubeZilla is built in the open and aims for **CNCF Sandbox** donation. Dates are
 - [x] Autonomy levels + policy-gate skeleton
 - [x] Agent Sandbox integration interface (graceful fallback)
 
-## Dashboard (`kz dashboard`)
-- [x] Embedded web UI: Overview, Pods (+ logs), Agents (Agent Sandbox), Findings + AI diagnosis, Audit
-- [ ] Route dashboard actions through typed, sandboxed remediation plans
-- [ ] Docker Sandboxes (`sbx`) microVM view inside sandbox pods
-- [ ] Multiple clusters via kubeconfig contexts
-
 ## v0.2 — "It acts (assisted)"
-- [ ] Ephemeral scoped ServiceAccount minting
-- [ ] End-to-end sandboxed apply for 5 starter strategies (probe fix, resource bump, restart, scale, image rollback)
-- [ ] `kz demo` on `kind` (break → fix live)
+- [x] Ephemeral scoped ServiceAccount minting (TokenRequest + per-plan Role, revoked after use)
+- [ ] End-to-end sandboxed apply for 5 starter strategies (~~probe fix~~ ✅, resource bump, restart, scale, image rollback)
+- [x] `kz demo` on `kind` (break → fix live)
 - [ ] OPA/Rego policy engine wired in
 - [ ] Audit log (structured, replayable)
 
-## v0.3 — "Operator / GitOps"
+## v0.3 — "Control plane" (`kz dashboard`)
+- [x] Embedded web UI: Overview, Pods (+ logs), Agents (Agent Sandbox), Findings + AI diagnosis, Audit
+- [x] Manage: server-side apply of YAML with dry-run, templates (incl. Agent Sandbox), edit/delete any resource kind and CRDs, scale/restart workloads, create namespaces
+- [x] Interactive shell into any container (xterm.js over WebSocket, exec WebSocket/SPDY)
+- [x] "Talk to the pod": per-pod AI chat grounded in live spec, events and logs (secrets redacted), plus a cluster-wide assistant
+- [x] Topology graph, health charts, metrics-server CPU/memory
+- [x] Bring your own model from Settings: Claude, OpenAI, Gemini, Hugging Face, Ollama, Docker Model Runner, LM Studio, vLLM, any OpenAI-compatible endpoint
+- [ ] Route dashboard actions through typed, sandboxed remediation plans ("Fix it" button on findings)
+- [ ] Multiple clusters via kubeconfig contexts
+- [ ] Port-forward, Helm releases, Argo CD / Flux status
+- [ ] Workload-level (multi-pod) logs, decoded Secret editing
+- [ ] Docker Sandboxes (`sbx`) microVM view inside sandbox pods
+- [ ] In-cluster mode with OIDC login and per-user RBAC
+
+## v0.4 — "Operator / GitOps"
 - [ ] `Agent`, `Incident`, `RemediationPlan` CRDs + controller-runtime operator
 - [ ] Helm chart + kustomize
 - [ ] Prometheus/Alertmanager trigger source
 - [ ] `kubectl get incidents` UX
 
-## v0.4 — "Ecosystem"
+## v0.5 — "Ecosystem"
 - [ ] MCP server (drive KubeZilla from Claude Desktop / Cursor / IDEs)
 - [ ] Slack / Teams approval bot
 - [ ] Argo CD + Backstage integrations
 - [ ] Strategy marketplace (community-contributed, signed remediation strategies)
 
-## v0.5 — "Trustworthy autonomy"
+## v0.6 — "Trustworthy autonomy"
 - [ ] `auto-safe` allow-list hardening + risk scoring
 - [ ] Multi-cluster fleet mode
 - [ ] Cost/impact estimation per plan

@@ -4,63 +4,113 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>KubeZilla Dashboard</title>
+  <link rel="stylesheet" href="vendor/xterm.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span class="logo">🦖</span> KubeZilla <span class="muted">Dashboard</span></div>
-    <div class="cluster" id="cluster">connecting…</div>
-    <div class="controls">
-      <label>Namespace
-        <select id="ns"><option value="">All namespaces</option></select>
-      </label>
-      <label class="toggle"><input type="checkbox" id="auto" checked> Auto-refresh</label>
-      <button id="refresh" type="button">Refresh</button>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="logo">🦖</span> KubeZilla</div>
+      <nav id="nav">
+        <div class="nav-group">Cluster</div>
+        <button data-tab="overview" class="active" type="button"><span>◉</span> Overview</button>
+        <button data-tab="topology" type="button"><span>⌘</span> Topology</button>
+        <button data-tab="events" type="button"><span>≋</span> Events</button>
+        <div class="nav-group">Workloads</div>
+        <button data-tab="pods" type="button"><span>▣</span> Pods</button>
+        <button data-tab="workloads" type="button"><span>⧉</span> Deployments &amp; sets</button>
+        <button data-tab="agents" type="button"><span>✦</span> AI agents</button>
+        <button data-tab="resources" type="button"><span>☰</span> All resources</button>
+        <div class="nav-group">Act</div>
+        <button data-tab="create" type="button"><span>＋</span> Create / apply YAML</button>
+        <button data-tab="findings" type="button"><span>⚑</span> Findings &amp; diagnosis</button>
+        <button data-tab="assistant" type="button"><span>✧</span> Ask the cluster</button>
+        <button data-tab="audit" type="button"><span>⎙</span> Audit log</button>
+        <div class="nav-group">KubeZilla</div>
+        <button data-tab="settings" type="button"><span>⚙</span> Model &amp; settings</button>
+      </nav>
+      <div class="sidebar-foot" id="modelBadge"></div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <h1 id="viewTitle">Overview</h1>
+        <div class="cluster" id="cluster">connecting…</div>
+        <div class="controls">
+          <label>Namespace
+            <select id="ns"><option value="">All namespaces</option></select>
+          </label>
+          <label class="toggle"><input type="checkbox" id="auto" checked> Live</label>
+          <button id="refresh" type="button" title="Refresh">↻</button>
+          <button id="quickCreate" type="button" class="primary">＋ Create</button>
+        </div>
+      </header>
+
+      <main>
+        <section id="overview" class="view active"></section>
+        <section id="topology" class="view">
+          <div class="toolbar">
+            <span class="muted">Ingress → Service → Workload → Pod → Node. Click any box to open it.</span>
+            <span class="legend"><i class="dot ok"></i>healthy <i class="dot warn"></i>degraded <i class="dot bad"></i>failing</span>
+          </div>
+          <div id="topoCanvas" class="topo"></div>
+        </section>
+        <section id="events" class="view">
+          <div class="toolbar">
+            <input id="eventFilter" type="search" placeholder="Filter events">
+            <label class="toggle"><input type="checkbox" id="eventWarn"> Warnings only</label>
+          </div>
+          <div id="eventTable"></div>
+        </section>
+        <section id="pods" class="view">
+          <div class="toolbar">
+            <input id="podFilter" type="search" placeholder="Filter pods by name, namespace, status or node">
+            <label class="toggle"><input type="checkbox" id="podProblems"> Only problems</label>
+            <label class="toggle"><input type="checkbox" id="podAgents"> Only agent pods</label>
+          </div>
+          <div id="podTable"></div>
+        </section>
+        <section id="workloads" class="view"></section>
+        <section id="agents" class="view"></section>
+        <section id="resources" class="view">
+          <div class="toolbar">
+            <label>Kind <select id="kindSelect"></select></label>
+            <input id="resFilter" type="search" placeholder="Filter by name">
+          </div>
+          <div id="resTable"></div>
+        </section>
+        <section id="create" class="view"></section>
+        <section id="findings" class="view">
+          <div class="toolbar">
+            <button id="diagnose" type="button" class="primary">✧ Diagnose with AI</button>
+            <span class="muted">Sends a summary of the findings below to your model. Read-only.</span>
+          </div>
+          <div id="diagnosis"></div>
+          <div id="findingTable"></div>
+        </section>
+        <section id="assistant" class="view"></section>
+        <section id="audit" class="view"></section>
+        <section id="settings" class="view"></section>
+      </main>
     </div>
-  </header>
-
-  <nav class="tabs" id="tabs">
-    <button data-tab="overview" class="active" type="button">Overview</button>
-    <button data-tab="pods" type="button">Pods</button>
-    <button data-tab="agents" type="button">Agents</button>
-    <button data-tab="findings" type="button">Findings</button>
-    <button data-tab="audit" type="button">Audit</button>
-  </nav>
-
-  <main>
-    <section id="overview" class="view active"></section>
-
-    <section id="pods" class="view">
-      <div class="toolbar">
-        <input id="podFilter" type="search" placeholder="Filter pods by name, namespace, status or node">
-        <label class="toggle"><input type="checkbox" id="podProblems"> Only problems</label>
-        <label class="toggle"><input type="checkbox" id="podAgents"> Only agent pods</label>
-      </div>
-      <div id="podTable"></div>
-    </section>
-
-    <section id="agents" class="view"></section>
-
-    <section id="findings" class="view">
-      <div class="toolbar">
-        <button id="diagnose" type="button" class="primary">Diagnose with AI</button>
-        <span class="muted" id="diagnoseHint">Sends a summary of the findings below to your configured model. Read-only.</span>
-      </div>
-      <div id="diagnosis"></div>
-      <div id="findingTable"></div>
-    </section>
-
-    <section id="audit" class="view"></section>
-  </main>
+  </div>
 
   <aside id="drawer" class="drawer" hidden>
     <div class="drawer-head">
-      <h2 id="drawerTitle"></h2>
+      <div>
+        <div class="drawer-kind" id="drawerKind"></div>
+        <h2 id="drawerTitle"></h2>
+      </div>
       <button id="drawerClose" type="button" aria-label="Close">✕</button>
     </div>
+    <nav class="drawer-tabs" id="drawerTabs"></nav>
     <div id="drawerBody"></div>
   </aside>
 
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="vendor/xterm.js"></script>
+  <script src="vendor/addon-fit.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

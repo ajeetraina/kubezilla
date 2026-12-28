@@ -17,20 +17,37 @@ func newDashboardCommand(gf *globalFlags) *cobra.Command {
 	var (
 		addr          string
 		enableActions bool
+		readOnly      bool
 	)
 	cmd := &cobra.Command{
 		Use:   "dashboard",
-		Short: "Open the KubeZilla dashboard: Pods and AI agents in one place",
-		Long: `Serves the KubeZilla dashboard on your machine.
+		Short: "Open the KubeZilla control plane: manage, shell into and talk to your cluster",
+		Long: `Serves the KubeZilla dashboard on your machine — a control plane for your
+cluster in a single binary:
 
-One view of your cluster's Pods and of the AI agents running in Agent
-Sandboxes (gVisor, Kata or microVM isolation), plus KubeZilla's findings and
-AI diagnosis. The dashboard uses your kubeconfig, like kubectl, and is
-read-only unless you pass --enable-actions.`,
-		RunE: func(_ *cobra.Command, _ []string) error {
+  • Manage: apply YAML (dry-run first), browse/edit/delete any resource kind,
+    scale and restart workloads, create namespaces and Agent Sandboxes
+  • Shell: an interactive terminal into any container
+  • Talk to the pod: chat with an AI that sees the pod's spec, events and logs
+  • Visualize: topology graph, CPU/memory (metrics-server), health
+  • Your model: Claude, OpenAI, Gemini, Hugging Face, or local runners
+    (Ollama, Docker Model Runner, LM Studio, vLLM) — picked in Settings
+
+It acts with your kubeconfig credentials, exactly like kubectl, and audits
+every change. On localhost it can manage the cluster by default; pass
+--read-only to turn changes off. On any other address, changes stay off unless
+you pass --enable-actions.`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			clients, err := gf.clients()
 			if err != nil {
 				return err
+			}
+			loopback := dashboard.IsLoopback(addr)
+			if !cmd.Flags().Changed("enable-actions") {
+				enableActions = loopback
+			}
+			if readOnly {
+				enableActions = false
 			}
 			srv := dashboard.New(clients, dashboard.Options{
 				Addr:          addr,
@@ -38,13 +55,13 @@ read-only unless you pass --enable-actions.`,
 				NewProvider:   func() (llm.Provider, error) { return gf.newProvider() },
 			})
 
-			if !dashboard.IsLoopback(addr) {
+			if !loopback {
 				fmt.Fprintf(os.Stderr, "warning: %s is reachable from other machines and the dashboard has no login. "+
 					"Anyone who can reach it acts with your Kubernetes credentials.\n", addr)
 			}
 			mode := "read-only"
 			if enableActions {
-				mode = "actions enabled"
+				mode = "manage mode — changes act with your kubeconfig and are audited; --read-only to disable"
 			}
 			fmt.Printf("🦖 KubeZilla dashboard (%s) → http://%s\n   Ctrl+C to stop.\n", mode, addr)
 
@@ -54,6 +71,7 @@ read-only unless you pass --enable-actions.`,
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:7878", "address to listen on")
-	cmd.Flags().BoolVar(&enableActions, "enable-actions", false, "allow changes from the dashboard (e.g. deleting a pod); each one is audited")
+	cmd.Flags().BoolVar(&enableActions, "enable-actions", false, "allow changes from the dashboard (default: on for localhost, off otherwise); each one is audited")
+	cmd.Flags().BoolVar(&readOnly, "read-only", false, "view only: disable every change, shell and apply")
 	return cmd
 }

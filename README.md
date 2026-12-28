@@ -46,11 +46,19 @@ The thing standing in the way is **trust**. You do *not* want an LLM holding clu
 
 ## 🚀 Quickstart
 
-Install the `kz` CLI with Go:
+Install the `kz` CLI on Linux or macOS with one command:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | sh
+kz version
+```
+
+The script downloads the latest release for your OS/arch, verifies its checksum, and installs `kz` to `/usr/local/bin` (or `~/.local/bin` if that isn't writable). Pin a version with `KZ_VERSION=v0.2.1` or pick a location with `INSTALL_DIR=...`.
+
+Or install with Go:
 
 ```bash
 go install github.com/ajeetraina/kubezilla/cmd/kz@latest
-kz version
 ```
 
 Or download a prebuilt binary for Linux, macOS or Windows (amd64/arm64) from the **[latest release](https://github.com/ajeetraina/kubezilla/releases/latest)**, extract it, and put `kz` on your `PATH`.
@@ -60,7 +68,7 @@ Then point it at your cluster and go:
 ```bash
 # Point at your cluster + pick a model (Claude by default)
 export ANTHROPIC_API_KEY=sk-ant-...
-export KUBEZILLA_MODEL=claude-opus-4-8
+export KUBEZILLA_MODEL=claude-opus-5-5
 
 # 1. Scan — a read-only diagnosis of your cluster
 kz analyze
@@ -79,15 +87,17 @@ kz dashboard            # → http://127.0.0.1:7878
 
 ### 🖥️ KubeZilla Dashboard
 
-`kz dashboard` serves a web UI from the same binary — no plugins, no extra install:
+`kz dashboard` turns the same binary into a **control plane for your cluster** — no Electron, no login, no paid tier, nothing to install in the cluster:
 
-- **Overview** — node, pod, agent and finding health at a glance, plus everything that needs attention.
-- **Pods** — every pod with status, restarts, node and **isolation level** (runc, gVisor, Kata, KVM microVMs); click one for live logs.
-- **Agents** — every [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/) running an AI agent, with readiness, isolation, its pod, and warnings for privileged or un-isolated sandboxes. Claims, templates and warm pools too.
-- **Findings** — KubeZilla's analyzers, with one-click **Diagnose with AI**.
-- **Audit** — every action taken from the dashboard.
+- 🛠️ **Manage everything** — apply YAML with a dry-run first (templates for Deployments, Pods, Jobs, Secrets and Agent Sandboxes), browse, edit and delete **any** resource kind including CRDs, scale and restart workloads, create namespaces.
+- 💬 **Talk to the pod** — every pod has a chat. Ask *"why are you failing?"* and the model answers from the pod's live spec, events and logs (secret values redacted), quoting the evidence.
+- ›_ **Shell into any container** — a real interactive terminal in the browser, like `kubectl exec -it`.
+- 🗺️ **See it** — a live topology graph (Ingress → Service → Workload → Pod → Node), pod-health and findings charts, and CPU/memory per node and pod when metrics-server is installed.
+- 🤖 **AI agents, caged** — every [Agent Sandbox](https://agent-sandbox.sigs.k8s.io/) with its isolation level (runc, gVisor, Kata, microVM), warnings for privileged or un-isolated ones, and one click to create a new sandbox.
+- 🧠 **Bring your own model** — pick it in **Settings**: Claude, OpenAI, Gemini, Hugging Face, or a **local** runner with no key at all — Ollama, Docker Model Runner, LM Studio, vLLM, or any OpenAI-compatible endpoint. Test the connection and pick from the models it serves.
+- 🧾 **Audited** — every change, shell session and model switch lands in the Audit view and the `kz dashboard` log.
 
-It uses your kubeconfig like `kubectl`, listens on `127.0.0.1:7878` by default (change it with `--addr`), and is **read-only** unless you start it with `--enable-actions` — every action is then recorded in the Audit view.
+It acts with your kubeconfig, exactly like `kubectl`, and listens on `127.0.0.1:7878` (change it with `--addr`). On localhost it can manage the cluster out of the box; start it with `--read-only` for a view-only dashboard. On any non-local address, changes stay off unless you pass `--enable-actions`.
 
 Example:
 
@@ -107,7 +117,7 @@ Example:
   Approve? [y/N]
 ```
 
-> Don't have a cluster? `kz demo` spins up a broken workload in `kind` so you can watch KubeZilla fix it end-to-end.
+> **See it fix something in 60 seconds:** `kind create cluster && kz demo` deploys a deliberately broken workload into its own namespace, then runs the whole loop live — detect → diagnose → typed plan → approval → apply with a short-lived token scoped to that one Deployment → verify (auto-rollback on failure) → clean up.
 
 ---
 
@@ -167,7 +177,7 @@ spec:
   scope:
     namespaces: ["payments"]
   autonomy: assisted
-  model: claude-opus-4-8
+  model: claude-opus-5-5
   sandbox:
     runtime: gvisor          # or kata
     ttlSeconds: 300
