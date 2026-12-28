@@ -6,6 +6,9 @@
 # Environment:
 #   KZ_VERSION    release tag to install, e.g. v0.2.1 (default: latest)
 #   INSTALL_DIR   where to put kz (default: /usr/local/bin if writable, else ~/.local/bin)
+#
+# If cosign is on your PATH, the installer also verifies the keyless Sigstore
+# signature on checksums.txt before trusting it. See docs/verify.md.
 set -eu
 
 REPO="ajeetraina/kubezilla"
@@ -41,6 +44,9 @@ case "$version" in v*) ;; *) version="v$version" ;; esac
 
 archive="kz_${version#v}_${os}_${arch}.tar.gz"
 base="https://github.com/$REPO/releases/download/$version"
+# Certificate identity of the release workflow that signs checksums.txt.
+identity="^https://github\\.com/$REPO/\\.github/workflows/release\\.yaml@refs/tags/v"
+issuer="https://token.actions.githubusercontent.com"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -48,6 +54,20 @@ trap 'rm -rf "$tmp"' EXIT
 say "downloading kz $version ($os/$arch)"
 curl -fsSL -o "$tmp/$archive" "$base/$archive" || die "download failed: $base/$archive"
 curl -fsSL -o "$tmp/checksums.txt" "$base/checksums.txt" || die "download failed: $base/checksums.txt"
+
+if command -v cosign >/dev/null 2>&1; then
+  if curl -fsSL -o "$tmp/checksums.txt.sigstore.json" "$base/checksums.txt.sigstore.json" 2>/dev/null; then
+    cosign verify-blob \
+      --bundle "$tmp/checksums.txt.sigstore.json" \
+      --certificate-identity-regexp "$identity" \
+      --certificate-oidc-issuer "$issuer" \
+      "$tmp/checksums.txt" >/dev/null 2>&1 \
+      || die "cosign could not verify the signature on checksums.txt for $version"
+    say "signature verified (cosign)"
+  else
+    say "no signature published for $version; relying on the SHA-256 checksum"
+  fi
+fi
 
 expected=$(grep " $archive\$" "$tmp/checksums.txt" | awk '{print $1}')
 [ -n "$expected" ] || die "no checksum for $archive in checksums.txt"
