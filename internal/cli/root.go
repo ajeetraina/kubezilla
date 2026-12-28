@@ -30,6 +30,7 @@ Start with:
   kz analyze            # read-only scan, no LLM needed
   kz diagnose -n ns     # AI root-cause analysis
   kz agent run -n ns    # the full, sandboxed loop
+  kz aibom              # every model, agent and MCP server (AI-BOM)
   kz dashboard          # Pods + AI agents in one web UI`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -43,6 +44,7 @@ Start with:
 	root.AddCommand(
 		newVersionCommand(),
 		newAnalyzeCommand(gf),
+		newAIBOMCommand(gf),
 		newDiagnoseCommand(gf),
 		newAgentCommand(gf),
 		newDashboardCommand(gf),

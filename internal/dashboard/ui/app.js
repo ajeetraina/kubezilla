@@ -844,6 +844,58 @@ async function renderAgents() {
   }
 }
 
+// ---------- AI inventory (AI-BOM) ----------
+const AIBOM_CATS = [
+  ["agent", "Agent sandboxes"], ["model-server", "Model servers"], ["mcp-server", "MCP servers"],
+  ["llm-client", "Hosted LLM API clients"], ["gpu-workload", "Other GPU workloads"],
+];
+let aibomCat = "";
+
+async function renderAIBOM() {
+  const el = $("aibom");
+  try {
+    const inv = await api(`/api/aibom${qs()}`);
+    const sum = inv.summary || {};
+    const items = inv.items.filter((it) => !aibomCat || it.category === aibomCat);
+    const catTitle = Object.fromEntries(AIBOM_CATS);
+    const card = (key, label, value, sub) => `<div class="card clickable" data-cat="${esc(key)}"
+      ${aibomCat === key ? `style="border-color:var(--accent)"` : ""}><div class="label">${esc(label)}</div>
+      <div class="value">${esc(value)}</div><div class="sub">${esc(sub)}</div></div>`;
+    const rows = items.map((it) => [
+      badge(catTitle[it.category] || it.category, it.category === "agent" ? "ok" : it.category === "llm-client" ? "warn" : "info"),
+      esc(it.namespace),
+      `${esc(it.name)}${it.owner && it.owner !== `${it.kind}/${it.name}` ? `<div class="muted">${esc(it.owner)}</div>` : ""}`,
+      `${esc(it.kind)}${it.replicas > 1 ? ` <span class="muted">×${esc(it.replicas)}</span>` : ""}`,
+      `${esc(it.framework || "")}${it.model ? `<div class="muted">${esc(it.model)}</div>` : ""}`,
+      (it.images || []).map((im) => `<div title="${esc(im.digest || "no digest reported")}">${esc(im.ref)}${im.digest ? ` <span class="muted">${esc(im.digest.slice(0, 19))}…</span>` : ""}</div>`).join(""),
+      it.gpus ? esc(it.gpus) : `<span class="muted">-</span>`,
+      it.isolation ? isolationBadge(it.isolation, false) : "",
+      (it.providers || []).map((p) => badge(p, "warn")).join(" "),
+      `<details><summary class="muted">${esc((it.evidence || []).length)} signal(s)</summary>${(it.evidence || []).map((e) => `<div>${esc(e)}</div>`).join("")}</details>`,
+    ]);
+    const dl = `/api/aibom${qs({ format: "cyclonedx" })}`;
+    el.innerHTML = `
+      ${(inv.errors || []).map(errorBox).join("")}
+      <div class="toolbar"><button type="button" class="primary" id="aibomDownload">⤓ Download CycloneDX</button>
+        <span class="muted">Every model, agent and MCP server in scope, with the evidence it was found by. LLM API keys are detected by name only; secret values are never read.</span></div>
+      <div class="cards">
+        ${AIBOM_CATS.map(([k, label]) => card(k, label, sum[k] || 0, aibomCat === k ? "click to show all" : "click to filter")).join("")}
+        <div class="card"><div class="label">GPUs requested</div><div class="value">${esc(inv.gpus || 0)}</div>
+          <div class="sub">${esc(inv.llmClients || 0)} workload(s) call hosted LLM APIs</div></div>
+      </div>
+      <h3>${esc(aibomCat ? catTitle[aibomCat] : "All AI components")} <span class="muted">(${items.length})</span></h3>
+      ${table(["Category", "Namespace", "Name", "Kind", "Framework / model", "Images", "GPUs", "Isolation", "LLM APIs", "Detected by"], rows)
+        || `<div class="empty">No AI components found${aibomCat ? " in this category" : " in scope"}.</div>`}`;
+    el.querySelectorAll("[data-cat]").forEach((c) => c.addEventListener("click", () => {
+      aibomCat = aibomCat === c.dataset.cat ? "" : c.dataset.cat;
+      renderAIBOM();
+    }));
+    $("aibomDownload").addEventListener("click", () => { window.location.assign(dl); });
+  } catch (e) {
+    el.innerHTML = errorBox(e);
+  }
+}
+
 // ---------- Create / apply YAML ----------
 function templates() {
   const ns = state.ns || "default";
@@ -1256,6 +1308,7 @@ const views = {
   pods: { title: "Pods", render: renderPods, live: true },
   workloads: { title: "Deployments & sets", render: renderWorkloads, live: true },
   agents: { title: "AI agents (Agent Sandbox)", render: renderAgents, live: true },
+  aibom: { title: "AI inventory (AI-BOM)", render: renderAIBOM },
   resources: { title: "All resources", render: renderResources, live: true },
   create: { title: "Create / apply YAML", render: renderCreate },
   findings: { title: "Findings & AI diagnosis", render: renderFindings },
