@@ -10,6 +10,8 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/ajeetraina/kubezilla.svg)](https://pkg.go.dev/github.com/ajeetraina/kubezilla)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
+**[▶ Try the live demo](https://dash.kubezilla.io)** — no install, no cluster
+
 [Dashboard](#-the-dashboard) · [Install](#-install) · [Quickstart](#-quickstart) · [Support matrix](#-support-matrix) · [How it works](#-how-it-works) · [Roadmap](ROADMAP.md)
 
 </div>
@@ -18,7 +20,7 @@
 
 ## 🖥️ The dashboard
 
-`kz dashboard` opens a control plane for your cluster in the browser: **fix** what's broken with one reviewed click, manage anything, shell into any container, and **talk to your pods** with the model of your choice. No Electron, no login, nothing to install in the cluster.
+`kz dashboard` opens a control plane for your cluster in the browser: **fix** what's broken with one reviewed click, manage anything, shell into any container, and **talk to your pods** with the model of your choice. No Electron, no login, nothing to install in the cluster. **[Try it live →](https://dash.kubezilla.io)**
 
 <table>
   <tr>
