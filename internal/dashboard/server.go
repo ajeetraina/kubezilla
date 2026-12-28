@@ -53,6 +53,7 @@ type Server struct {
 	opts    Options
 	audit   *auditLog
 	llm     *llmStore
+	fixes   *fixStore
 
 	mapperOnce sync.Once
 	mapper     *restmapper.DeferredDiscoveryRESTMapper
@@ -60,7 +61,7 @@ type Server struct {
 
 // New builds a Server.
 func New(clients *kube.Clients, opts Options) *Server {
-	return &Server{clients: clients, opts: opts, audit: newAuditLog(500), llm: newLLMStore()}
+	return &Server{clients: clients, opts: opts, audit: newAuditLog(500), llm: newLLMStore(), fixes: newFixStore()}
 }
 
 // Handler returns the HTTP handler with all routes and safety middleware.
@@ -92,6 +93,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/workloads/{resource}/{namespace}/{name}/scale", s.handleScale)
 	mux.HandleFunc("POST /api/workloads/{resource}/{namespace}/{name}/restart", s.handleRestart)
 	mux.HandleFunc("POST /api/namespaces", s.handleNamespaceCreate)
+
+	// Fix it: typed plan → approval → scoped apply → verify / auto-rollback.
+	mux.HandleFunc("POST /api/fix/plan", s.handleFixPlan)
+	mux.HandleFunc("POST /api/fix/{id}/apply", s.handleFixApply)
+	mux.HandleFunc("GET /api/fix/{id}", s.handleFixStatus)
 
 	// Visualize.
 	mux.HandleFunc("GET /api/topology", s.handleTopology)

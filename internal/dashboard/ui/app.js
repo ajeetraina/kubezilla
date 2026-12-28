@@ -307,7 +307,8 @@ function podTable(pods) {
       isolationBadge(p.isolation, p.privileged),
       `<span class="muted">${esc(p.node)}</span>`,
       age(p.created),
-      `<span class="actions"><button class="small" data-act="chat" data-i="${i}" type="button" title="Talk to this pod">✧ Chat</button>
+      `<span class="actions">${p.health === "bad" ? `<button class="small fix" data-act="fix" data-i="${i}" type="button" title="Compile a safe, reversible fix">🛠 Fix it</button>` : ""}
+       <button class="small" data-act="chat" data-i="${i}" type="button" title="Talk to this pod">✧ Chat</button>
        <button class="small" data-act="terminal" data-i="${i}" type="button" ${actAttr()}>›_ Shell</button>
        <button class="small" data-act="logs" data-i="${i}" type="button">Logs</button></span>`,
     ]),
@@ -320,7 +321,12 @@ function wirePodRows(container, pods) {
     tr.addEventListener("click", () => openPod(pods[Number(tr.dataset.i)]));
   });
   container.querySelectorAll("button[data-act]").forEach((b) => {
-    b.addEventListener("click", (e) => { e.stopPropagation(); openPod(pods[Number(b.dataset.i)], b.dataset.act); });
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const p = pods[Number(b.dataset.i)];
+      if (b.dataset.act === "fix") openFix({ kind: "Pod", namespace: p.namespace, name: p.name });
+      else openPod(p, b.dataset.act);
+    });
   });
 }
 
@@ -393,13 +399,15 @@ function podOverview(body, p) {
       <dt>Age</dt><dd>${age(p.created)}</dd>
     </dl>
     <div class="toolbar">
-      <button type="button" id="goChat" class="primary">✧ Talk to this pod</button>
+      ${p.health === "bad" || p.restarts > 0 ? `<button type="button" id="goFix" class="primary">🛠 Fix it</button>` : ""}
+      <button type="button" id="goChat" ${p.health === "bad" ? "" : `class="primary"`}>✧ Talk to this pod</button>
       <button type="button" id="goShell" ${actAttr()}>›_ Open shell</button>
       <button type="button" id="podDelete" class="danger" ${actAttr()}>Delete pod</button>
     </div>
     <p class="muted">Deleting a pod that belongs to a Deployment, StatefulSet or Sandbox makes its controller recreate it — a quick "restart".</p>`;
   const tabBtn = (id) => $("drawerTabs").querySelector(`[data-t="${id}"]`).click();
   $("goChat").addEventListener("click", () => tabBtn("chat"));
+  $("goFix")?.addEventListener("click", () => openFix({ kind: "Pod", namespace: p.namespace, name: p.name }));
   $("goShell").addEventListener("click", () => tabBtn("terminal"));
   $("podDelete").addEventListener("click", async (e) => {
     if (!armed(e.target)) return;
@@ -551,6 +559,106 @@ function renderAssistant() {
     intro: `Ask me about **${state.ns ? "namespace " + state.ns : "the whole cluster"}**. I see nodes, every pod's status and KubeZilla's findings. Open a pod and use **✧ Chat** to talk to a single pod with its logs.`,
     suggestions: ["What's broken right now?", "Which pods restart the most?", "Give me a health report", "What should I fix first?"],
   });
+}
+
+
+// ---------- Fix it ----------
+const RISK = { low: "ok", medium: "warn", high: "bad", critical: "bad" };
+const EVENT_ICON = { mint: "🔑", apply: "✏️", scope: "🛡️", verify: "🔎", rollback: "↩️", revoke: "🔑", done: "✅", error: "❌" };
+
+function openFix(target) {
+  openDrawer({
+    kind: "Fix it",
+    title: `${target.namespace}/${target.name}`,
+    tabs: [{ id: "plan", label: "🛠 Plan & apply", render: (b) => fixView(b, target) }],
+  });
+}
+
+async function fixView(body, target) {
+  body.innerHTML = `<p class="muted">Compiling a typed remediation plan for ${esc(target.kind)} ${esc(target.namespace)}/${esc(target.name)}…</p>`;
+  let job;
+  try {
+    job = await api("/api/fix/plan", { json: target });
+  } catch (e) { body.innerHTML = errorBox(e); return; }
+  if (!job.plan) {
+    body.innerHTML = `<div class="note">${esc(job.reason)}</div>
+      ${target.kind === "Pod" ? `<div class="toolbar"><button type="button" class="primary" id="fixAsk">✧ Ask the pod what to do</button></div>` : ""}`;
+    $("fixAsk")?.addEventListener("click", async () => {
+      const pods = await api(`/api/pods?namespace=${enc(target.namespace)}`);
+      const p = pods.find((x) => x.name === target.name);
+      if (p) openPod(p, "chat");
+    });
+    return;
+  }
+  const p = job.plan;
+  body.innerHTML = `
+    <div class="plan">
+      <div class="plan-head">
+        <span class="badge b-info">${esc(job.strategy)}</span>
+        ${badge(`${p.risk} risk`, RISK[p.risk] || "warn")}
+        <span class="muted">confidence ${Math.round(p.confidence * 100)}% · deployment <code>${esc(job.namespace)}/${esc(job.deployment)}</code></span>
+      </div>
+      <h3 class="plan-title">${esc(p.summary)}</h3>
+      <p><strong>Root cause.</strong> ${esc(p.rootCause)}</p>
+      ${p.actions.map((a) => `
+        <div class="plan-action">
+          <div><strong>${esc(a.type)}</strong> <code>${esc(a.target.resource)}/${esc(a.target.name)}</code> — ${esc(a.explain)}</div>
+          <div class="grid-2">
+            <div><div class="label">Patch</div><pre class="patch">${esc(prettyJSON(a.patch))}</pre></div>
+            <div><div class="label">Rollback (applied automatically if verify fails)</div><pre class="patch rb">${esc(prettyJSON(a.rollback.patch))}</pre></div>
+          </div>
+          <div class="muted">Permission: <code>${esc(a.rbac.verbs.join(", "))}</code> on <code>${esc(a.rbac.resource)}/${esc((a.rbac.resourceNames || []).join(","))}</code> only</div>
+        </div>`).join("")}
+      <ul class="safety">
+        <li>🔑 Runs as a throwaway ServiceAccount that can do <em>only</em> the permission above; its token expires in minutes and is revoked when done.</li>
+        <li>🛡️ Before verifying, KubeZilla checks the same token is refused anything else.</li>
+        <li>🔎 Verify: <code>${esc(p.verify.kind)}</code> — the rollout must complete and stay healthy for 30s (timeout ${p.verify.timeoutSeconds}s).</li>
+        <li>↩️ If verify fails, the rollback is applied automatically. Every step lands in the Audit log.</li>
+      </ul>
+      <div class="toolbar">
+        <button type="button" class="primary" id="fixApply" ${actAttr()}>Approve &amp; apply</button>
+        <button type="button" id="fixCancel">Cancel</button>
+      </div>
+    </div>
+    <div id="fixRun"></div>`;
+  $("fixCancel").addEventListener("click", () => closeDrawer());
+  $("fixApply").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    $("fixCancel").disabled = true;
+    try {
+      const started = await api(`/api/fix/${job.id}/apply`, { method: "POST" });
+      drawRun(started);
+      const t = setInterval(async () => {
+        try {
+          const st = await api(`/api/fix/${job.id}`);
+          if (!$("fixRun")) { clearInterval(t); return; }
+          drawRun(st);
+          if (st.state !== "running") { clearInterval(t); refresh(); }
+        } catch (err) { clearInterval(t); $("fixRun").innerHTML = errorBox(err); }
+      }, 1500);
+      state.drawerCleanup = () => clearInterval(t);
+    } catch (err) {
+      $("fixRun").innerHTML = errorBox(err);
+      e.target.disabled = false;
+    }
+  });
+}
+
+function drawRun(st) {
+  const banner = {
+    running: `<div class="note">⏳ Applying and verifying… this takes about a minute.</div>`,
+    verified: `<div class="note ok">✅ <strong>Fixed and verified.</strong> The rollout completed and stayed healthy.</div>`,
+    "rolled-back": `<div class="error">↩️ <strong>Rolled back.</strong> The fix did not verify, so KubeZilla restored the previous spec. ${esc(st.error || "")}</div>`,
+    failed: `<div class="error">❌ <strong>Not applied.</strong> ${esc(st.error || "")}</div>`,
+  }[st.state] || "";
+  $("fixRun").innerHTML = `${banner}<ol class="timeline">${st.events.map((e) => `
+    <li class="${e.ok ? "" : "bad"}"><span class="t">${new Date(e.time).toLocaleTimeString()}</span>
+      <span class="i">${e.ok ? EVENT_ICON[e.kind] || "•" : "❌"}</span> ${esc(e.message)}</li>`).join("")}
+    ${st.state === "running" ? `<li class="muted"><span class="t"></span><span class="i">⋯</span> working</li>` : ""}</ol>`;
+}
+
+function prettyJSON(s) {
+  try { return JSON.stringify(JSON.parse(s), null, 2); } catch (_) { return s; }
 }
 
 // ---------- Generic resources ----------
@@ -987,15 +1095,22 @@ async function renderFindings() {
   try {
     const r = await api(`/api/findings${qs()}`);
     const sev = { critical: "bad", warning: "warn", info: "info" };
+    const fixable = (f) => (f.resource.kind === "Pod" || f.resource.kind === "Deployment") && f.resource.namespace;
     $("findingTable").innerHTML = (r.error ? errorBox(r.error) : "") + (table(
-      ["Severity", "Reason", "Resource", "Message"],
-      r.findings.map((f) => [
+      ["Severity", "Reason", "Resource", "Message", ""],
+      r.findings.map((f, i) => [
         badge(f.severity, sev[f.severity] || "info"), esc(f.reason),
         `${esc(f.resource.kind)} <span class="muted">${esc(f.resource.namespace ? f.resource.namespace + "/" : "")}</span>${esc(f.resource.name)}`,
         esc(f.message),
+        fixable(f) ? `<button type="button" class="small fix" data-fix="${i}">🛠 Fix it</button>` : "",
       ]),
       (i) => (r.findings[i].resource.kind === "Pod" ? `class="clickable" data-i="${i}"` : ""),
     ) || `<div class="empty">✅ No problems detected in scope.</div>`);
+    $("findingTable").querySelectorAll("button[data-fix]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const f = r.findings[Number(b.dataset.fix)];
+      openFix({ kind: f.resource.kind, namespace: f.resource.namespace, name: f.resource.name });
+    }));
     $("findingTable").querySelectorAll("tr[data-i]").forEach((tr) => tr.addEventListener("click", async () => {
       const f = r.findings[Number(tr.dataset.i)];
       const pods = await api(`/api/pods?namespace=${enc(f.resource.namespace)}`);

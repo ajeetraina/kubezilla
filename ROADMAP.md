@@ -12,7 +12,7 @@ KubeZilla is built in the open and aims for **CNCF Sandbox** donation. Dates are
 
 ## v0.2 — "It acts (assisted)"
 - [x] Ephemeral scoped ServiceAccount minting (TokenRequest + per-plan Role, revoked after use)
-- [ ] End-to-end sandboxed apply for 5 starter strategies (~~probe fix~~ ✅, resource bump, restart, scale, image rollback)
+- [ ] End-to-end apply for 5 starter strategies (~~probe fix~~ ✅, ~~memory bump~~ ✅, ~~image rollback~~ ✅, restart, scale)
 - [x] `kz demo` on `kind` (break → fix live)
 - [ ] OPA/Rego policy engine wired in
 - [ ] Audit log (structured, replayable)
@@ -24,7 +24,7 @@ KubeZilla is built in the open and aims for **CNCF Sandbox** donation. Dates are
 - [x] "Talk to the pod": per-pod AI chat grounded in live spec, events and logs (secrets redacted), plus a cluster-wide assistant
 - [x] Topology graph, health charts, metrics-server CPU/memory
 - [x] Bring your own model from Settings: Claude, OpenAI, Gemini, Hugging Face, Ollama, Docker Model Runner, LM Studio, vLLM, any OpenAI-compatible endpoint
-- [ ] Route dashboard actions through typed, sandboxed remediation plans ("Fix it" button on findings)
+- [x] "Fix it": findings → typed plan → approval → scoped apply → verify with fail-fast auto-rollback
 - [ ] Multiple clusters via kubeconfig contexts
 - [ ] Port-forward, Helm releases, Argo CD / Flux status
 - [ ] Workload-level (multi-pod) logs, decoded Secret editing

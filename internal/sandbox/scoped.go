@@ -111,3 +111,30 @@ func (s *ScopedCredentials) Revoke(ctx context.Context) error {
 	ignore(s.client.CoreV1().ServiceAccounts(s.Namespace).Delete(ctx, s.ServiceAccount, metav1.DeleteOptions{}))
 	return errors.Join(errs...)
 }
+
+// staleAfter is how old a remediation identity must be before a later run
+// treats it as orphaned (a run killed mid-flight never revoked it). It is
+// longer than any token TTL, so a live run is never swept.
+const staleAfter = 15 * time.Minute
+
+// SweepStale deletes KubeZilla remediation ServiceAccounts, Roles and
+// RoleBindings in namespace that are older than staleAfter, and returns how
+// many identities it removed.
+func SweepStale(ctx context.Context, client kubernetes.Interface, namespace string) int {
+	sel := metav1.ListOptions{LabelSelector: "app.kubernetes.io/managed-by=kubezilla,kubezilla.dev/purpose=remediation"}
+	sas, err := client.CoreV1().ServiceAccounts(namespace).List(ctx, sel)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, sa := range sas.Items {
+		if time.Since(sa.CreationTimestamp.Time) < staleAfter {
+			continue
+		}
+		s := &ScopedCredentials{ServiceAccount: sa.Name, Namespace: namespace, client: client}
+		if s.Revoke(ctx) == nil {
+			n++
+		}
+	}
+	return n
+}
