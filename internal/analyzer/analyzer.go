@@ -65,12 +65,23 @@ type Registry struct {
 	analyzers []Analyzer
 }
 
-// DefaultRegistry returns the analyzers enabled out of the box.
-func DefaultRegistry() *Registry {
+// DefaultRegistry returns the analyzers enabled out of the box. It is fully
+// offline: it only talks to the API server.
+func DefaultRegistry() *Registry { return NewDefaultRegistry(Options{}) }
+
+// Options tunes the default analyzers.
+type Options struct {
+	// Signatures enables image signature checks (e.g. a CosignVerifier).
+	Signatures SignatureVerifier
+}
+
+// NewDefaultRegistry returns the default analyzers configured with o.
+func NewDefaultRegistry(o Options) *Registry {
 	return &Registry{analyzers: []Analyzer{
 		&PodAnalyzer{},
 		&DeploymentAnalyzer{},
 		&EventAnalyzer{},
+		&ImageAnalyzer{Signatures: o.Signatures},
 	}}
 }
 

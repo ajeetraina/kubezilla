@@ -27,7 +27,7 @@
     <td colspan="2" valign="top">
       <a href="assets/dashboard/fix-it.jpg"><img src="assets/dashboard/fix-it.jpg" alt="Fix it"></a>
       <h3>🛠 Fix it</h3>
-      One click on a finding compiles a typed plan — the exact patch, its rollback and the single permission it needs. Approve it and KubeZilla applies it with a throwaway, short-lived ServiceAccount, verifies the rollout, and rolls back automatically if it doesn't hold. Today it fixes wrong probe ports, un-pullable images and OOMKilled containers.
+      One click on a finding compiles a typed plan — the exact patch, its rollback and the single permission it needs. Approve it and KubeZilla applies it with a throwaway, short-lived ServiceAccount, verifies the rollout, and rolls back automatically if it doesn't hold. Today it fixes wrong probe ports, un-pullable images and OOMKilled containers, and pins mutable image tags to the exact digest already running, so what you tested is what keeps running.
     </td>
   </tr>
   <tr>
@@ -170,7 +170,7 @@ kz agent run -n shop --autonomy assisted
 
 | Command | What it does |
 |---|---|
-| `kz analyze` | Read-only scan of pods, deployments and events. No LLM needed. |
+| `kz analyze` | Read-only scan of pods, deployments, events and image risks. No LLM needed; `--verify-signatures` adds cosign checks. |
 | `kz diagnose` | AI root-cause analysis with a confidence score. Never changes anything. |
 | `kz agent run` | The full loop, gated by an autonomy level (`observe` · `assisted` · `auto-safe` · `autonomous`). |
 | `kz demo` | Deploys a broken app, then detects, diagnoses, fixes with a scoped token, verifies (auto-rollback) and cleans up. |

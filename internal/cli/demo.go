@@ -261,10 +261,14 @@ func printPlan(p *remediation.Plan) {
 }
 
 // liveFindings drops findings about pods that are already gone (the old,
-// crash-looping replica may linger in events for a while).
+// crash-looping replica may linger in events for a while) and image hygiene
+// advice, which is not what the demo broke.
 func liveFindings(ctx context.Context, client kubernetesInterface, ns string, findings []analyzer.Finding) []analyzer.Finding {
 	var out []analyzer.Finding
 	for _, f := range findings {
+		if f.Reason == analyzer.ReasonImageRisk {
+			continue
+		}
 		if f.Resource.Kind == "Pod" {
 			if _, err := client.CoreV1().Pods(ns).Get(ctx, f.Resource.Name, metav1.GetOptions{}); apierrors.IsNotFound(err) {
 				continue
