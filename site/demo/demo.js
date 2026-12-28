@@ -202,10 +202,14 @@
 
   // ---- banner ----
   document.addEventListener("DOMContentLoaded", () => {
+    const isWindows = /Windows/i.test(navigator.userAgent);
     const bar = document.createElement("div");
     bar.className = "demo-banner";
     bar.innerHTML = `<span><strong>🦖 Live demo</strong> · recorded from a real cluster · try <b>🛠 Fix it</b> on the failing checkout pod</span>
-      <code title="Install kz">curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | sh</code>
+      <code title="Install kz${isWindows ? " (PowerShell)" : " (macOS / Linux)"}">${isWindows
+        ? "irm https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.ps1 | iex"
+        : "curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | sh"}</code>
+      <a href="https://github.com/ajeetraina/kubezilla#-install" target="_blank" rel="noopener">${isWindows ? "macOS / Linux" : "Windows"}</a>
       <a href="https://github.com/ajeetraina/kubezilla" target="_blank" rel="noopener">GitHub ↗</a>`;
     document.body.prepend(bar);
   });

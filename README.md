@@ -70,24 +70,70 @@
 
 ## 📦 Install
 
-**Linux / macOS** — one line, checksum verified:
+One binary, `kz`, for **macOS**, **Linux** and **Windows** on Intel/AMD (amd64) and ARM (arm64). Every installer downloads the release for your machine and verifies its SHA-256 checksum.
+
+| 🍎 [**macOS**](#-macos) | 🐧 [**Linux**](#-linux) | 🪟 [**Windows**](#-windows) |
+|:---|:---|:---|
+| Apple Silicon & Intel | x86_64 & arm64, any distro | x64 & ARM64, Windows 10 / 11 |
+| one line in Terminal | one line in your shell | one line in PowerShell or CMD |
+
+### 🍎 macOS
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | sh
 ```
 
-<details>
-<summary>Other ways to install</summary>
+Installs to `/usr/local/bin` (or `~/.local/bin` if that isn't writable). Works on Apple Silicon and Intel Macs.
+
+### 🐧 Linux
 
 ```bash
-# With Go 1.26+
-go install github.com/ajeetraina/kubezilla/cmd/kz@latest
-
-# Pin a version or choose where it goes
-curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | KZ_VERSION=v0.3.0 INSTALL_DIR=$HOME/bin sh
+curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | sh
 ```
 
-**Windows:** download `kz_<version>_windows_amd64.zip` (or `arm64`) from the [latest release](https://github.com/ajeetraina/kubezilla/releases/latest) and put `kz.exe` on your `PATH`.
+Same script — it detects `x86_64` or `aarch64`. Needs only `curl` and `tar`; runs on glibc and musl (Alpine) systems.
+
+### 🪟 Windows
+
+**PowerShell**
+
+```powershell
+irm https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.ps1 | iex
+```
+
+**CMD**
+
+```bat
+powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.ps1 | iex"
+```
+
+Installs `kz.exe` to `%LOCALAPPDATA%\kubezilla\bin` and adds it to your user `PATH` — no admin rights needed. Open a new terminal afterwards.
+
+### Then check it
+
+```bash
+kz version
+```
+
+<details>
+<summary>Other ways: pin a version, Go, manual download</summary>
+
+```bash
+# Pin a version or choose the install directory
+curl -fsSL https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.sh | KZ_VERSION=v0.3.1 INSTALL_DIR=$HOME/bin sh
+```
+
+```powershell
+$env:KZ_VERSION = "v0.3.1"; $env:INSTALL_DIR = "C:\tools\kz"
+irm https://raw.githubusercontent.com/ajeetraina/kubezilla/main/install.ps1 | iex
+```
+
+```bash
+# Build from source with Go 1.26+
+go install github.com/ajeetraina/kubezilla/cmd/kz@latest
+```
+
+Or download the archive for your platform from the [latest release](https://github.com/ajeetraina/kubezilla/releases/latest) — `kz_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) plus `checksums.txt` — and put `kz` on your `PATH`.
 
 </details>
 
@@ -139,9 +185,9 @@ All commands take `-n/--namespace`, `--kubeconfig`, `--provider` and `--model`.
 
 | OS | amd64 | arm64 | Install |
 |---|:---:|:---:|---|
-| Linux | ✅ | ✅ | `install.sh`, `go install`, release archive |
-| macOS | ✅ | ✅ | `install.sh`, `go install`, release archive |
-| Windows | ✅ | ✅ | release `.zip`, `go install` |
+| macOS (Apple Silicon & Intel) | ✅ | ✅ | `install.sh`, `go install`, release archive |
+| Linux (glibc & musl) | ✅ | ✅ | `install.sh`, `go install`, release archive |
+| Windows 10 / 11 | ✅ | ✅ | `install.ps1` (PowerShell or CMD), `go install`, release `.zip` |
 
 **Kubernetes**
 
