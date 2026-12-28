@@ -37,7 +37,7 @@ Start with:
 
 	root.PersistentFlags().StringVar(&gf.kubeconfig, "kubeconfig", "", "path to kubeconfig (defaults to $KUBECONFIG or ~/.kube/config)")
 	root.PersistentFlags().StringVarP(&gf.namespace, "namespace", "n", "", "namespace to scope to (default: all namespaces)")
-	root.PersistentFlags().StringVar(&gf.model, "model", "", "LLM model id (default: $KUBEZILLA_MODEL or claude-opus-4-8)")
+	root.PersistentFlags().StringVar(&gf.model, "model", "", "LLM model id (default: $KUBEZILLA_MODEL or claude-opus-5-5)")
 	root.PersistentFlags().StringVar(&gf.provider, "provider", "", "force LLM provider: anthropic|openai|gemini|ollama|mock")
 
 	root.AddCommand(
@@ -46,7 +46,7 @@ Start with:
 		newDiagnoseCommand(gf),
 		newAgentCommand(gf),
 		newDashboardCommand(gf),
-		newDemoCommand(),
+		newDemoCommand(gf),
 	)
 	return root
 }
