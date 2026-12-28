@@ -11,6 +11,7 @@ type AuditEntry struct {
 	Time   time.Time `json:"time"`
 	Action string    `json:"action"`
 	Target string    `json:"target"`
+	User   string    `json:"user,omitempty"`
 	Result string    `json:"result"`
 	Error  string    `json:"error,omitempty"`
 }
@@ -26,12 +27,19 @@ type auditLog struct {
 
 func newAuditLog(max int) *auditLog { return &auditLog{max: max} }
 
-func (a *auditLog) record(action, target string, err error) {
-	e := AuditEntry{Time: time.Now().UTC(), Action: action, Target: target, Result: "ok"}
+func (a *auditLog) record(action, target string, err error) { a.recordAs("", action, target, err) }
+
+// recordAs records an action taken by a signed-in user (OIDC mode).
+func (a *auditLog) recordAs(user, action, target string, err error) {
+	e := AuditEntry{Time: time.Now().UTC(), Action: action, Target: target, User: user, Result: "ok"}
 	if err != nil {
 		e.Result, e.Error = "failed", err.Error()
 	}
-	log.Printf("audit: action=%s target=%s result=%s %s", e.Action, e.Target, e.Result, e.Error)
+	if user != "" {
+		log.Printf("audit: user=%q action=%s target=%s result=%s %s", e.User, e.Action, e.Target, e.Result, e.Error)
+	} else {
+		log.Printf("audit: action=%s target=%s result=%s %s", e.Action, e.Target, e.Result, e.Error)
+	}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()

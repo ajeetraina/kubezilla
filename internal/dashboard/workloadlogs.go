@@ -36,7 +36,7 @@ type logLine struct {
 
 // workloadSelector returns the label selector of a workload's pods.
 func (s *Server) workloadSelector(ctx context.Context, resource, ns, name string) (*metav1.LabelSelector, error) {
-	apps, batch := s.clients.Typed.AppsV1(), s.clients.Typed.BatchV1()
+	apps, batch := s.kc(ctx).Typed.AppsV1(), s.kc(ctx).Typed.BatchV1()
 	switch resource {
 	case "deployments":
 		o, err := apps.Deployments(ns).Get(ctx, name, metav1.GetOptions{})
@@ -92,7 +92,7 @@ func (s *Server) handleWorkloadLogs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("the workload has no usable pod selector"))
 		return
 	}
-	pl, err := s.clients.Typed.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: selector.String()})
+	pl, err := s.kc(ctx).Typed.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: selector.String()})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -222,7 +222,7 @@ func (s *Server) readLogStream(ctx context.Context, ns, pod, container string, t
 			return false
 		}
 	}
-	rc, err := s.clients.Typed.CoreV1().Pods(ns).GetLogs(pod, opts).Stream(ctx)
+	rc, err := s.kc(ctx).Typed.CoreV1().Pods(ns).GetLogs(pod, opts).Stream(ctx)
 	if err != nil {
 		send(logLine{Pod: pod, Container: container, Line: "cannot read logs: " + err.Error(), Error: true})
 		return

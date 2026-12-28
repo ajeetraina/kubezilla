@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ajeetraina/kubezilla/internal/agent"
@@ -29,7 +30,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/restmapper"
 )
 
 //go:embed ui
@@ -45,25 +45,42 @@ type Options struct {
 	// NewProvider builds the LLM provider for "Diagnose with AI". It is called
 	// lazily so the dashboard works without any API key.
 	NewProvider func() (llm.Provider, error)
+	// Kubeconfig is the kubeconfig path the CLI was started with ("" = the
+	// default loading rules). It enables the cluster picker.
+	Kubeconfig string
+	// Context is the kubeconfig context the clients were built for ("" = the
+	// kubeconfig's current-context).
+	Context string
+	// SwitchContexts allows switching kubeconfig contexts from the UI. Off in
+	// in-cluster / OIDC mode, where one server is shared by many users.
+	SwitchContexts bool
+	// NewClients builds clients for a kubeconfig context (defaults to
+	// kube.NewForContext); overridable in tests.
+	NewClients func(kubeconfig, context string) (*kube.Clients, error)
+	// OIDC turns on login and per-user impersonation (in-cluster mode).
+	OIDC *OIDCConfig
 }
 
 // Server is the dashboard HTTP server.
 type Server struct {
-	clients *kube.Clients
-	opts    Options
-	audit   *auditLog
-	llm     *llmStore
-	fixes   *fixStore
+	cur   atomic.Pointer[cluster] // swapped as a whole when the context changes
+	opts  Options
+	audit *auditLog
+	llm   *llmStore
+	fixes *fixStore
 	// forwards are the active port-forwards, closed on shutdown.
 	forwards *forwardStore
 
-	mapperOnce sync.Once
-	mapper     *restmapper.DeferredDiscoveryRESTMapper
+	switchMu sync.Mutex // serialises context switches
+	auth     *authenticator
+	users    *userClients
 }
 
 // New builds a Server.
 func New(clients *kube.Clients, opts Options) *Server {
-	return &Server{clients: clients, opts: opts, audit: newAuditLog(500), llm: newLLMStore(), fixes: newFixStore(), forwards: newForwardStore()}
+	s := &Server{opts: opts, audit: newAuditLog(500), llm: newLLMStore(), fixes: newFixStore(), users: newUserClients(), forwards: newForwardStore()}
+	s.cur.Store(newCluster(clients, opts.Context))
+	return s
 }
 
 // Handler returns the HTTP handler with all routes and safety middleware.
@@ -122,6 +139,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/secrets/{namespace}/{name}", s.handleSecretGet)
 	mux.HandleFunc("GET /api/secrets/{namespace}/{name}/value", s.handleSecretValue)
 	mux.HandleFunc("POST /api/secrets/{namespace}/{name}", s.handleSecretSave)
+	// Clusters, Helm releases and GitOps, sign-in.
+	s.registerClusterRoutes(mux)
+	s.registerGitOpsRoutes(mux)
+	s.registerAuthRoutes(mux)
 
 	static, _ := fs.Sub(uiFS, "ui")
 	files := http.FileServerFS(static)
@@ -131,11 +152,16 @@ func (s *Server) Handler() http.Handler {
 		files.ServeHTTP(w, r)
 	}))
 
-	return s.secure(mux)
+	return s.secure(s.requireLogin(mux))
 }
 
 // ListenAndServe runs the server until ctx is cancelled.
 func (s *Server) ListenAndServe(ctx context.Context) error {
+	if s.opts.OIDC != nil && s.auth == nil {
+		if err := s.SetupOIDC(ctx); err != nil {
+			return err
+		}
+	}
 	srv := &http.Server{
 		Addr:              s.opts.Addr,
 		Handler:           s.Handler(),
@@ -175,7 +201,7 @@ func IsLoopback(addr string) bool {
 // requires a custom header + same origin on every POST (CSRF protection: a
 // cross-site form cannot set custom headers).
 func (s *Server) secure(next http.Handler) http.Handler {
-	loopback := IsLoopback(s.opts.Addr)
+	loopback := IsLoopback(s.opts.Addr) && s.opts.OIDC == nil
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -216,15 +242,19 @@ func loopbackHost(hostport string) bool {
 // ---- handlers ----
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	cfg := map[string]any{
-		"version":       version.Version,
-		"enableActions": s.opts.EnableActions,
-		"agentAPI":      discoverAgentAPI(s.clients.Typed.Discovery()),
+		"context":        s.cur.Load().context,
+		"switchContexts": s.opts.SwitchContexts,
+		"login":          s.opts.OIDC != nil,
+		"version":        version.Version,
+		"enableActions":  s.opts.EnableActions,
+		"agentAPI":       discoverAgentAPI(s.kc(ctx).Typed.Discovery()),
 	}
-	if s.clients.Config != nil {
-		cfg["server"] = s.clients.Config.Host
+	if c := s.cur.Load().clients.Config; c != nil {
+		cfg["server"] = c.Host
 	}
-	if v, err := s.clients.Typed.Discovery().ServerVersion(); err == nil {
+	if v, err := s.kc(ctx).Typed.Discovery().ServerVersion(); err == nil {
 		cfg["kubernetesVersion"] = v.GitVersion
 	}
 	writeJSON(w, cfg)
@@ -257,7 +287,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	ov.Pods.ByHealth = map[string]int{}
 	ov.Findings = map[string]int{}
 
-	if nodes, err := s.clients.Typed.CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err != nil {
+	if nodes, err := s.kc(ctx).Typed.CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err != nil {
 		ov.Errors = append(ov.Errors, "nodes: "+err.Error())
 	} else {
 		ov.Nodes.Total = len(nodes.Items)
@@ -279,7 +309,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 		ov.Pods.ByHealth[podRow(&pods[i]).Health]++
 	}
 
-	av := listAgents(ctx, s.clients.Dynamic, discoverAgentAPI(s.clients.Typed.Discovery()), ns, pods)
+	av := listAgents(ctx, s.kc(ctx).Dynamic, discoverAgentAPI(s.kc(ctx).Typed.Discovery()), ns, pods)
 	ov.Agents.Installed = av.API.Installed
 	ov.Agents.Total = len(av.Sandboxes)
 	for _, sb := range av.Sandboxes {
@@ -295,7 +325,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	ov.Errors = append(ov.Errors, av.Errors...)
 
-	findings, _ := analyzer.DefaultRegistry().Run(ctx, s.clients.Typed, analyzer.Scope{Namespace: ns})
+	findings, _ := analyzer.DefaultRegistry().Run(ctx, s.kc(ctx).Typed, analyzer.Scope{Namespace: ns})
 	for _, f := range findings {
 		ov.Findings[string(f.Severity)]++
 	}
@@ -303,7 +333,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleNamespaces(w http.ResponseWriter, r *http.Request) {
-	l, err := s.clients.Typed.CoreV1().Namespaces().List(r.Context(), metav1.ListOptions{})
+	l, err := s.kc(r.Context()).Typed.CoreV1().Namespaces().List(r.Context(), metav1.ListOptions{})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -317,7 +347,7 @@ func (s *Server) handleNamespaces(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listPods(ctx context.Context, ns string) ([]corev1.Pod, error) {
-	l, err := s.clients.Typed.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
+	l, err := s.kc(ctx).Typed.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +389,7 @@ func (s *Server) handlePodLogs(w http.ResponseWriter, r *http.Request) {
 		LimitBytes: &limit,
 		Previous:   r.URL.Query().Get("previous") == "true",
 	}
-	b, err := s.clients.Typed.CoreV1().Pods(ns).GetLogs(name, opts).DoRaw(r.Context())
+	b, err := s.kc(r.Context()).Typed.CoreV1().Pods(ns).GetLogs(name, opts).DoRaw(r.Context())
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -374,8 +404,8 @@ func (s *Server) handlePodDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	err := s.clients.Typed.CoreV1().Pods(ns).Delete(r.Context(), name, metav1.DeleteOptions{})
-	s.audit.record("DeletePod", "Pod "+ns+"/"+name, err)
+	err := s.kc(r.Context()).Typed.CoreV1().Pods(ns).Delete(r.Context(), name, metav1.DeleteOptions{})
+	s.recordAudit(r.Context(), "DeletePod", "Pod "+ns+"/"+name, err)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -387,7 +417,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ns := r.URL.Query().Get("namespace")
 	pods, err := s.listPods(ctx, ns)
-	view := listAgents(ctx, s.clients.Dynamic, discoverAgentAPI(s.clients.Typed.Discovery()), ns, pods)
+	view := listAgents(ctx, s.kc(ctx).Dynamic, discoverAgentAPI(s.kc(ctx).Typed.Discovery()), ns, pods)
 	if err != nil {
 		view.Errors = append(view.Errors, "pods: "+err.Error())
 	}
@@ -395,7 +425,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFindings(w http.ResponseWriter, r *http.Request) {
-	findings, err := analyzer.DefaultRegistry().Run(r.Context(), s.clients.Typed, analyzer.Scope{Namespace: r.URL.Query().Get("namespace")})
+	findings, err := analyzer.DefaultRegistry().Run(r.Context(), s.kc(r.Context()).Typed, analyzer.Scope{Namespace: r.URL.Query().Get("namespace")})
 	resp := map[string]any{"findings": nonNil(findings)}
 	if err != nil {
 		resp["error"] = err.Error()
@@ -411,7 +441,7 @@ func (s *Server) handleDiagnose(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	d, err := agent.New(s.clients.Typed, provider).Diagnose(ctx, analyzer.Scope{Namespace: r.URL.Query().Get("namespace")})
+	d, err := agent.New(s.kc(ctx).Typed, provider).Diagnose(ctx, analyzer.Scope{Namespace: r.URL.Query().Get("namespace")})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -425,8 +455,21 @@ func (s *Server) handleDiagnose(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleAudit(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, s.audit.list())
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	entries := s.audit.list()
+	if s.opts.OIDC != nil {
+		// On a shared dashboard each user sees their own actions; the process
+		// log keeps everyone's.
+		me := userOf(r.Context()).Name
+		mine := entries[:0]
+		for _, e := range entries {
+			if e.User == me {
+				mine = append(mine, e)
+			}
+		}
+		entries = mine
+	}
+	writeJSON(w, entries)
 }
 
 // ---- helpers ----

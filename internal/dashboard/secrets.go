@@ -64,7 +64,7 @@ func secretKey(k string, v []byte, reveal bool) SecretKey {
 // handleSecretGet lists a Secret's keys, decoded. Values stay on the server
 // unless reveal=true; the editor reveals one key at a time instead.
 func (s *Server) handleSecretGet(w http.ResponseWriter, r *http.Request) {
-	sec, err := s.clients.Typed.CoreV1().Secrets(r.PathValue("namespace")).Get(r.Context(), r.PathValue("name"), metav1.GetOptions{})
+	sec, err := s.kc(r.Context()).Typed.CoreV1().Secrets(r.PathValue("namespace")).Get(r.Context(), r.PathValue("name"), metav1.GetOptions{})
 	if err != nil {
 		writeErr(w, statusFor(err), err)
 		return
@@ -82,7 +82,7 @@ func (s *Server) handleSecretGet(w http.ResponseWriter, r *http.Request) {
 // handleSecretValue reveals one key.
 func (s *Server) handleSecretValue(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Query().Get("key")
-	sec, err := s.clients.Typed.CoreV1().Secrets(r.PathValue("namespace")).Get(r.Context(), r.PathValue("name"), metav1.GetOptions{})
+	sec, err := s.kc(r.Context()).Typed.CoreV1().Secrets(r.PathValue("namespace")).Get(r.Context(), r.PathValue("name"), metav1.GetOptions{})
 	if err != nil {
 		writeErr(w, statusFor(err), err)
 		return
@@ -130,7 +130,7 @@ func (s *Server) handleSecretSave(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("resourceVersion is required; reload the Secret"))
 		return
 	}
-	secrets := s.clients.Typed.CoreV1().Secrets(ns)
+	secrets := s.kc(r.Context()).Typed.CoreV1().Secrets(ns)
 	cur, err := secrets.Get(r.Context(), name, metav1.GetOptions{})
 	if err != nil {
 		writeErr(w, statusFor(err), err)

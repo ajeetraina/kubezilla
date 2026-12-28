@@ -25,7 +25,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
-var post = map[string]string{"X-KubeZilla": "1", "Origin": "http://127.0.0.1:7878"}
+var postHdr = map[string]string{"X-KubeZilla": "1", "Origin": "http://127.0.0.1:7878"}
 
 func readyPod(name, app string, created time.Time) *corev1.Pod {
 	return &corev1.Pod{
@@ -83,12 +83,12 @@ func TestPortForwardResolvesServiceAndAudits(t *testing.T) {
 	var gotPort int
 	stopped := make(chan struct{})
 	done := make(chan struct{})
-	s.forwards.start = func(_ *Server, ns, pod string, port int, _ func(string)) (int, func(), <-chan struct{}, error) {
+	s.forwards.start = func(_ *kube.Clients, ns, pod string, port int, _ func(string)) (int, func(), <-chan struct{}, error) {
 		gotPod, gotPort = pod, port
 		return 45678, func() { close(stopped) }, done, nil
 	}
 
-	rec := opsDo(t, s, "POST", "/api/portforward", `{"namespace":"shop","kind":"service","name":"web","port":80}`, post)
+	rec := opsDo(t, s, "POST", "/api/portforward", `{"namespace":"shop","kind":"service","name":"web","port":80}`, postHdr)
 	if rec.Code != 200 {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body)
 	}
@@ -108,7 +108,7 @@ func TestPortForwardResolvesServiceAndAudits(t *testing.T) {
 		t.Fatalf("list: %s", rec.Body)
 	}
 
-	if rec := opsDo(t, s, "DELETE", "/api/portforward/"+fw.ID, "", post); rec.Code != 200 {
+	if rec := opsDo(t, s, "DELETE", "/api/portforward/"+fw.ID, "", postHdr); rec.Code != 200 {
 		t.Fatalf("stop: %d %s", rec.Code, rec.Body)
 	}
 	select {
@@ -128,29 +128,29 @@ func TestPortForwardResolvesServiceAndAudits(t *testing.T) {
 
 func TestPortForwardPodDefaultPortAndReadOnly(t *testing.T) {
 	ro, _ := opsServer(t, false)
-	if rec := opsDo(t, ro, "POST", "/api/portforward", `{"namespace":"shop","kind":"pod","name":"web-1"}`, post); rec.Code != http.StatusForbidden {
+	if rec := opsDo(t, ro, "POST", "/api/portforward", `{"namespace":"shop","kind":"pod","name":"web-1"}`, postHdr); rec.Code != http.StatusForbidden {
 		t.Errorf("read-only: want 403, got %d", rec.Code)
 	}
 
 	s, _ := opsServer(t, true)
 	stops := 0
-	s.forwards.start = func(_ *Server, _, _ string, port int, _ func(string)) (int, func(), <-chan struct{}, error) {
+	s.forwards.start = func(_ *kube.Clients, _, _ string, port int, _ func(string)) (int, func(), <-chan struct{}, error) {
 		if port != 8080 {
 			t.Errorf("default port = %d, want first container port 8080", port)
 		}
 		return 40000, func() { stops++ }, make(chan struct{}), nil
 	}
-	if rec := opsDo(t, s, "POST", "/api/portforward", `{"namespace":"shop","kind":"pod","name":"web-1"}`, post); rec.Code != 200 {
+	if rec := opsDo(t, s, "POST", "/api/portforward", `{"namespace":"shop","kind":"pod","name":"web-1"}`, postHdr); rec.Code != 200 {
 		t.Fatalf("start: %d %s", rec.Code, rec.Body)
 	}
 	// No port on a service: its first port, reported as the service port.
-	rec := opsDo(t, s, "POST", "/api/portforward", `{"namespace":"shop","kind":"service","name":"web"}`, post)
+	rec := opsDo(t, s, "POST", "/api/portforward", `{"namespace":"shop","kind":"service","name":"web"}`, postHdr)
 	var fw Forward
 	_ = json.Unmarshal(rec.Body.Bytes(), &fw)
 	if rec.Code != 200 || fw.Port != 80 || fw.RemotePort != 8080 {
 		t.Errorf("service default port: %d %+v", rec.Code, fw)
 	}
-	if rec := opsDo(t, s, "POST", "/api/portforward", `{"namespace":"shop","kind":"service","name":"web","port":9999}`, post); rec.Code != http.StatusBadRequest {
+	if rec := opsDo(t, s, "POST", "/api/portforward", `{"namespace":"shop","kind":"service","name":"web","port":9999}`, postHdr); rec.Code != http.StatusBadRequest {
 		t.Errorf("unknown service port: want 400, got %d", rec.Code)
 	}
 	s.forwards.stopAll() // what shutdown does
@@ -243,7 +243,7 @@ func TestSecretSaveKeepsRenamesAndAudits(t *testing.T) {
 		{"key":"password","keep":true,"from":"pass"},
 		{"key":"blob","keep":true},
 		{"key":"cert","value":"AAEC","binary":true}]}`
-	rec := opsDo(t, s, "POST", "/api/secrets/shop/creds", body, post)
+	rec := opsDo(t, s, "POST", "/api/secrets/shop/creds", body, postHdr)
 	if rec.Code != 200 {
 		t.Fatalf("save: %d %s", rec.Code, rec.Body)
 	}
@@ -268,18 +268,18 @@ func TestSecretSaveConflictAndValidation(t *testing.T) {
 		}
 		return false, nil, nil
 	})
-	rec := opsDo(t, s, "POST", "/api/secrets/shop/creds", `{"resourceVersion":"6","entries":[{"key":"user","value":"x"}]}`, post)
+	rec := opsDo(t, s, "POST", "/api/secrets/shop/creds", `{"resourceVersion":"6","entries":[{"key":"user","value":"x"}]}`, postHdr)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "changed by someone else") {
 		t.Errorf("stale save: want 409, got %d %s", rec.Code, rec.Body)
 	}
-	if rec := opsDo(t, s, "POST", "/api/secrets/shop/creds", `{"resourceVersion":"7","entries":[{"key":"bad key!","value":"x"}]}`, post); rec.Code != http.StatusBadRequest {
+	if rec := opsDo(t, s, "POST", "/api/secrets/shop/creds", `{"resourceVersion":"7","entries":[{"key":"bad key!","value":"x"}]}`, postHdr); rec.Code != http.StatusBadRequest {
 		t.Errorf("invalid key: want 400, got %d", rec.Code)
 	}
-	if rec := opsDo(t, s, "POST", "/api/secrets/shop/creds", `{"resourceVersion":"7","entries":[{"key":"a","value":"%%","binary":true}]}`, post); rec.Code != http.StatusBadRequest {
+	if rec := opsDo(t, s, "POST", "/api/secrets/shop/creds", `{"resourceVersion":"7","entries":[{"key":"a","value":"%%","binary":true}]}`, postHdr); rec.Code != http.StatusBadRequest {
 		t.Errorf("bad base64: want 400, got %d", rec.Code)
 	}
 	ro, _ := opsServer(t, false)
-	if rec := opsDo(t, ro, "POST", "/api/secrets/shop/creds", `{"resourceVersion":"7","entries":[]}`, post); rec.Code != http.StatusForbidden {
+	if rec := opsDo(t, ro, "POST", "/api/secrets/shop/creds", `{"resourceVersion":"7","entries":[]}`, postHdr); rec.Code != http.StatusForbidden {
 		t.Errorf("read-only: want 403, got %d", rec.Code)
 	}
 }
@@ -288,7 +288,7 @@ func TestSecretSaveConflictAndValidation(t *testing.T) {
 
 func TestClusterChatStreams(t *testing.T) {
 	s, _ := opsServer(t, false)
-	rec := opsDo(t, s, "POST", "/api/chat?stream=1&namespace=shop", `{"messages":[{"role":"user","content":"status?"}]}`, post)
+	rec := opsDo(t, s, "POST", "/api/chat?stream=1&namespace=shop", `{"messages":[{"role":"user","content":"status?"}]}`, postHdr)
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/event-stream") {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
@@ -323,7 +323,7 @@ func TestClusterChatStreams(t *testing.T) {
 	}
 
 	// Without stream=1 the endpoint still answers with one JSON reply.
-	rec = opsDo(t, s, "POST", "/api/chat", `{"messages":[{"role":"user","content":"status?"}]}`, post)
+	rec = opsDo(t, s, "POST", "/api/chat", `{"messages":[{"role":"user","content":"status?"}]}`, postHdr)
 	if !strings.Contains(rec.Body.String(), `"reply":"all pods are healthy"`) {
 		t.Errorf("non-streaming: %s", rec.Body)
 	}

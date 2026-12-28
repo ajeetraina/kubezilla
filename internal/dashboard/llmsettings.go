@@ -210,7 +210,7 @@ func (s *Server) handleLLMSettingsSet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	s.audit.record("UpdateModelSettings", st.Provider+" "+st.Model, nil)
+	s.recordAudit(r.Context(), "UpdateModelSettings", st.Provider+" "+st.Model, nil)
 	s.handleLLMSettingsGet(w, r)
 }
 

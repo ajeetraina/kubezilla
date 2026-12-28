@@ -74,6 +74,33 @@
     return { dryRun: body.dryRun, results };
   }
 
+  // Releases & GitOps are synthesized for the demo (the recorded cluster has neither).
+  const ago = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  const helmRow = (namespace, name, chart, chartVersion, appVersion, status, revision, h) =>
+    ({ namespace, name, chart, chartVersion, appVersion, status, revision, revisions: revision, updated: ago(h), description: status === "deployed" ? "Upgrade complete" : "Upgrade failed: context deadline exceeded" });
+  const ref = (group, version, resource, kind, namespace, name) => ({ group, version, resource, kind, namespace, name, namespaced: true });
+  const DEMO_HELM = [
+    { release: helmRow("monitoring", "kube-prometheus-stack", "kube-prometheus-stack", "65.1.0", "v0.77.1", "deployed", 4, 30),
+      history: [4, 3, 2, 1].map((r) => helmRow("monitoring", "kube-prometheus-stack", "kube-prometheus-stack", r === 4 ? "65.1.0" : "61.3.2", "v0.77.1", r === 4 ? "deployed" : "superseded", r, 30 + (4 - r) * 200)),
+      resources: [ref("apps", "v1", "deployments", "Deployment", "monitoring", "kube-prometheus-stack-operator"), ref("", "v1", "services", "Service", "monitoring", "kube-prometheus-stack-prometheus")] },
+    { release: helmRow("shop", "redis", "redis", "20.2.1", "7.4.1", "failed", 2, 3),
+      history: [helmRow("shop", "redis", "redis", "20.2.1", "7.4.1", "failed", 2, 3), helmRow("shop", "redis", "redis", "19.6.4", "7.2.5", "superseded", 1, 400)],
+      resources: [ref("apps", "v1", "statefulsets", "StatefulSet", "shop", "redis-master"), ref("", "v1", "services", "Service", "shop", "redis-master")] },
+  ];
+  const DEMO_GITOPS = {
+    argocd: { installed: true, version: "v1alpha1" }, fluxKustomizations: { installed: true, version: "v1" }, fluxHelmReleases: { installed: true, version: "v2" }, errors: [],
+    apps: [
+      { tool: "argocd", kind: "Application", group: "argoproj.io", version: "v1alpha1", resource: "applications", namespace: "argocd", name: "storefront",
+        source: "https://github.com/example/storefront deploy/prod@main", revision: "9f2c1e7", target: "https://kubernetes.default.svc shop",
+        sync: "OutOfSync", health: "Degraded", message: "Deployment \"checkout\" exceeded its progress deadline",
+        resources: [{ ...ref("apps", "v1", "deployments", "Deployment", "shop", "checkout"), status: "OutOfSync", health: "Degraded" }, { ...ref("", "v1", "services", "Service", "shop", "checkout"), status: "Synced", health: "Healthy" }] },
+      { tool: "flux-kustomization", kind: "Kustomization", group: "kustomize.toolkit.fluxcd.io", version: "v1", resource: "kustomizations", namespace: "flux-system", name: "infra",
+        source: "GitRepository/flux-system ./infrastructure", revision: "main@sha1:51ad0b3", ready: "True", reason: "ReconciliationSucceeded", message: "Applied revision: main@sha1:51ad0b3", resources: [] },
+      { tool: "flux-helmrelease", kind: "HelmRelease", group: "helm.toolkit.fluxcd.io", version: "v2", resource: "helmreleases", namespace: "shop", name: "redis",
+        source: "redis@20.2.1", revision: "20.2.1", ready: "False", reason: "UpgradeFailed", message: "Helm upgrade failed: context deadline exceeded", helmRelease: "shop/redis", resources: [] },
+    ],
+  };
+
   async function route(F, method, url, body) {
     const u = new URL(url, location.href);
     const p = u.pathname.replace(/^.*?\/api\//, "/api/");
@@ -99,6 +126,12 @@
         return text(snap(F, `/api/logs/${m[1]}/${c}/${qp.previous === "true"}`) ?? F.before[`/api/logs/${m[1]}/${c}/${qp.previous === "true"}`] ?? "(no logs recorded)");
       }
       if ((m = p.match(/^\/api\/fix\/([^/]+)$/))) return json(fixStatus(F));
+      if (p === "/api/helm/releases") return json({ releases: DEMO_HELM.map((r) => r.release), errors: [] });
+      if ((m = p.match(/^\/api\/helm\/releases\/([^/]+)\/([^/]+)$/))) {
+        const r = DEMO_HELM.find((x) => x.release.namespace === m[1] && x.release.name === m[2]);
+        return r ? json(r) : json({ error: "no such release" }, 404);
+      }
+      if (p === "/api/gitops") return json(DEMO_GITOPS);
     }
     if (method === "POST") {
       if ((m = p.match(/^\/api\/pods\/[^/]+\/([^/]+)\/chat$/))) {

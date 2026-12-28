@@ -69,7 +69,7 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	svcs, err := s.clients.Typed.CoreV1().Services(ns).List(ctx, metav1.ListOptions{})
+	svcs, err := s.kc(ctx).Typed.CoreV1().Services(ns).List(ctx, metav1.ListOptions{})
 	if err == nil {
 		for _, svc := range svcs.Items {
 			if len(svc.Spec.Selector) == 0 {
@@ -100,7 +100,7 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ings, err := s.clients.Typed.NetworkingV1().Ingresses(ns).List(ctx, metav1.ListOptions{})
+	ings, err := s.kc(ctx).Typed.NetworkingV1().Ingresses(ns).List(ctx, metav1.ListOptions{})
 	if err == nil {
 		for _, ing := range ings.Items {
 			iid := g.add(TopoNode{ID: topoID("Ingress", ing.Namespace, ing.Name), Kind: "Ingress", Namespace: ing.Namespace, Name: ing.Name, Layer: 0, Health: "ok"})
@@ -199,14 +199,14 @@ func (s *Server) ownerIndex(ctx context.Context, ns string) map[string]metav1.Ow
 			}
 		}
 	}
-	if rs, err := s.clients.Typed.AppsV1().ReplicaSets(ns).List(ctx, metav1.ListOptions{}); err == nil {
+	if rs, err := s.kc(ctx).Typed.AppsV1().ReplicaSets(ns).List(ctx, metav1.ListOptions{}); err == nil {
 		objs := make([]metav1.Object, len(rs.Items))
 		for i := range rs.Items {
 			objs[i] = &rs.Items[i]
 		}
 		add("ReplicaSet", objs)
 	}
-	if jobs, err := s.clients.Typed.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{}); err == nil {
+	if jobs, err := s.kc(ctx).Typed.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{}); err == nil {
 		objs := make([]metav1.Object, len(jobs.Items))
 		for i := range jobs.Items {
 			objs[i] = &jobs.Items[i]
@@ -264,13 +264,13 @@ type usage struct {
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ns := r.URL.Query().Get("namespace")
-	nm, err := s.clients.Dynamic.Resource(nodeMetricsGVR).List(ctx, metav1.ListOptions{})
+	nm, err := s.kc(ctx).Dynamic.Resource(nodeMetricsGVR).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		writeJSON(w, map[string]any{"available": false, "hint": "Install metrics-server to see CPU and memory: kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml (on kind, add --kubelet-insecure-tls)"})
 		return
 	}
 	caps := map[string]corev1.ResourceList{}
-	if nodes, err := s.clients.Typed.CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err == nil {
+	if nodes, err := s.kc(ctx).Typed.CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err == nil {
 		for _, n := range nodes.Items {
 			caps[n.Name] = n.Status.Allocatable
 		}
@@ -290,7 +290,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		nodes = append(nodes, u)
 	}
 	var pods []usage
-	if pm, err := s.clients.Dynamic.Resource(podMetricsGVR).Namespace(ns).List(ctx, metav1.ListOptions{}); err == nil {
+	if pm, err := s.kc(ctx).Dynamic.Resource(podMetricsGVR).Namespace(ns).List(ctx, metav1.ListOptions{}); err == nil {
 		for i := range pm.Items {
 			pods = append(pods, podUsage(&pm.Items[i]))
 		}

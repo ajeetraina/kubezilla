@@ -12,7 +12,7 @@ import (
 // handleAIBOM serves the AI inventory as JSON, or with ?format=cyclonedx as a
 // downloadable CycloneDX 1.6 BOM.
 func (s *Server) handleAIBOM(w http.ResponseWriter, r *http.Request) {
-	inv, err := aibom.Scan(r.Context(), s.clients, r.URL.Query().Get("namespace"))
+	inv, err := aibom.Scan(r.Context(), s.kc(r.Context()), r.URL.Query().Get("namespace"))
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return

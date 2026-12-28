@@ -127,7 +127,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request, system string, sna
 var secretish = regexp.MustCompile(`(?i)(pass|secret|token|key|credential|auth|cert|private|dsn|conn)`)
 
 func (s *Server) podSnapshot(ctx context.Context, ns, name string) (string, error) {
-	pod, err := s.clients.Typed.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
+	pod, err := s.kc(ctx).Typed.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return "", err
 	}
@@ -148,7 +148,7 @@ func (s *Server) podSnapshot(ctx context.Context, ns, name string) (string, erro
 	y, _ := yaml.Marshal(p)
 	fmt.Fprintf(&b, "## Pod %s/%s\n```yaml\n%s```\n", ns, name, y)
 
-	evs, err := s.clients.Typed.CoreV1().Events(ns).List(ctx, metav1.ListOptions{
+	evs, err := s.kc(ctx).Typed.CoreV1().Events(ns).List(ctx, metav1.ListOptions{
 		FieldSelector: fields.Set{"involvedObject.name": name, "involvedObject.kind": "Pod"}.AsSelector().String(),
 	})
 	if err == nil && len(evs.Items) > 0 {
@@ -179,7 +179,7 @@ func (s *Server) podSnapshot(ctx context.Context, ns, name string) (string, erro
 
 func (s *Server) tailLogs(ctx context.Context, ns, pod, container string, previous bool, lines int64) string {
 	limit := int64(24 << 10)
-	raw, err := s.clients.Typed.CoreV1().Pods(ns).GetLogs(pod, &corev1.PodLogOptions{
+	raw, err := s.kc(ctx).Typed.CoreV1().Pods(ns).GetLogs(pod, &corev1.PodLogOptions{
 		Container: container, TailLines: &lines, LimitBytes: &limit, Previous: previous,
 	}).DoRaw(ctx)
 	if err != nil {
@@ -202,10 +202,10 @@ func (s *Server) clusterSnapshot(ctx context.Context, ns string) (string, error)
 		scope = "namespace " + ns
 	}
 	fmt.Fprintf(&b, "Scope: %s\n", scope)
-	if v, err := s.clients.Typed.Discovery().ServerVersion(); err == nil {
+	if v, err := s.kc(ctx).Typed.Discovery().ServerVersion(); err == nil {
 		fmt.Fprintf(&b, "Kubernetes %s\n", v.GitVersion)
 	}
-	if nodes, err := s.clients.Typed.CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err == nil {
+	if nodes, err := s.kc(ctx).Typed.CoreV1().Nodes().List(ctx, metav1.ListOptions{}); err == nil {
 		b.WriteString("\n## Nodes\n")
 		for _, n := range nodes.Items {
 			ready := "NotReady"
@@ -227,7 +227,7 @@ func (s *Server) clusterSnapshot(ctx context.Context, ns string) (string, error)
 		row := podRow(&pods[i])
 		fmt.Fprintf(&b, "- %s/%s %s %s %d %s\n", row.Namespace, row.Name, row.Status, row.Ready, row.Restarts, row.Node)
 	}
-	findings, _ := analyzer.DefaultRegistry().Run(ctx, s.clients.Typed, analyzer.Scope{Namespace: ns})
+	findings, _ := analyzer.DefaultRegistry().Run(ctx, s.kc(ctx).Typed, analyzer.Scope{Namespace: ns})
 	if len(findings) > 0 {
 		b.WriteString("\n## KubeZilla findings\n")
 		for _, f := range findings {

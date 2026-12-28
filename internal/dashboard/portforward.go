@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"github.com/ajeetraina/kubezilla/internal/kube"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,7 +47,7 @@ type Forward struct {
 type forwardStore struct {
 	mu    sync.Mutex
 	items map[string]*Forward
-	start func(s *Server, ns, pod string, port int, onErr func(string)) (localPort int, stop func(), done <-chan struct{}, err error)
+	start func(kc *kube.Clients, ns, pod string, port int, onErr func(string)) (localPort int, stop func(), done <-chan struct{}, err error)
 }
 
 func newForwardStore() *forwardStore {
@@ -138,7 +140,7 @@ func (s *Server) handleForwardStart(w http.ResponseWriter, r *http.Request) {
 		fw.LastError = msg
 		s.forwards.mu.Unlock()
 	}
-	local, stop, done, err := s.forwards.start(s, in.Namespace, pod, remote, onErr)
+	local, stop, done, err := s.forwards.start(s.kc(r.Context()), in.Namespace, pod, remote, onErr)
 	if err != nil {
 		s.audit.record("PortForward", target, err)
 		writeErr(w, http.StatusBadGateway, err)
@@ -183,7 +185,7 @@ func (s *Server) handleForwardStop(w http.ResponseWriter, r *http.Request) {
 // service port (0: the first one); the target is a ready pod behind its
 // selector and the service port's targetPort, resolved by name if needed.
 func (s *Server) resolveForward(ctx context.Context, in forwardRequest) (podName string, remote, asked int, err error) {
-	core := s.clients.Typed.CoreV1()
+	core := s.kc(ctx).Typed.CoreV1()
 	if in.Kind == "pod" {
 		p, err := core.Pods(in.Namespace).Get(ctx, in.Name, metav1.GetOptions{})
 		if err != nil {
@@ -270,17 +272,18 @@ func targetPort(sp *corev1.ServicePort, p *corev1.Pod) (int, bool) {
 
 // startPortForward opens the tunnel, preferring the WebSocket protocol and
 // falling back to SPDY for older API servers (as kubectl does).
-func startPortForward(s *Server, ns, pod string, port int, onErr func(string)) (int, func(), <-chan struct{}, error) {
-	if s.clients.Config == nil {
+// kc carries the caller's identity (impersonated when signed in).
+func startPortForward(kc *kube.Clients, ns, pod string, port int, onErr func(string)) (int, func(), <-chan struct{}, error) {
+	if kc.Config == nil {
 		return 0, nil, nil, errors.New("port-forward needs a kubeconfig")
 	}
-	u := s.clients.Typed.CoreV1().RESTClient().Post().Resource("pods").Namespace(ns).Name(pod).SubResource("portforward").URL()
-	transport, upgrader, err := spdy.RoundTripperFor(s.clients.Config)
+	u := kc.Typed.CoreV1().RESTClient().Post().Resource("pods").Namespace(ns).Name(pod).SubResource("portforward").URL()
+	transport, upgrader, err := spdy.RoundTripperFor(kc.Config)
 	if err != nil {
 		return 0, nil, nil, err
 	}
 	dialer := spdy.NewDialer(upgrader, &http.Client{Transport: transport}, http.MethodPost, u)
-	if ws, err := portforward.NewSPDYOverWebsocketDialer(u, s.clients.Config); err == nil {
+	if ws, err := portforward.NewSPDYOverWebsocketDialer(u, kc.Config); err == nil {
 		dialer = portforward.NewFallbackDialer(ws, dialer, func(err error) bool {
 			return httpstream.IsUpgradeFailure(err) || httpstream.IsHTTPSProxyError(err)
 		})
