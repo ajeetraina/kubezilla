@@ -96,7 +96,7 @@ func (s *Server) handleFixPlan(w http.ResponseWriter, r *http.Request) {
 	plan, strategy, ok := remediation.PlanFor(wl)
 	if !ok {
 		writeJSON(w, map[string]any{"plan": nil, "deployment": depName,
-			"reason": fmt.Sprintf("No safe automatic fix matches deployment %s/%s. KubeZilla only applies narrow, reversible fixes (probe port, image rollback, memory bump). Ask the pod in Chat for next steps.", in.Namespace, depName)})
+			"reason": fmt.Sprintf("No safe automatic fix matches deployment %s/%s. KubeZilla only applies narrow, reversible fixes (probe port, image rollback, memory bump, image digest pinning). Ask the pod in Chat for next steps.", in.Namespace, depName)})
 		return
 	}
 	j := &fixJob{ID: newID(), Strategy: strategy, Namespace: in.Namespace, Deployment: depName, Plan: plan,

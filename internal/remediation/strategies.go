@@ -31,10 +31,14 @@ type Strategy struct {
 
 // Strategies is the closed set of fixes KubeZilla can apply. Each one is
 // narrow, reversible and verified; anything else is left to a human.
+//
+// Order matters: PlanFor picks the first match, so failure fixes come first
+// and hygiene fixes (which only apply to healthy workloads) come last.
 var Strategies = []Strategy{
 	{Name: "probe-port-mismatch", Plan: func(w *Workload) (*Plan, bool) { return ProbePortMismatch(w.Deployment) }},
 	{Name: "image-pull-rollback", Plan: ImagePullRollback},
 	{Name: "oomkilled-memory-bump", Plan: OOMKilledMemoryBump},
+	{Name: "pin-image-digest", Plan: PinImageDigest},
 }
 
 // PlanFor runs every strategy and returns the first plan that applies.
