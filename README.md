@@ -193,6 +193,7 @@ kz agent run -n shop --autonomy assisted
 |---|---|
 | `kz analyze` | Read-only scan of pods, deployments, events and image risks. No LLM needed; `--verify-signatures` adds cosign checks. |
 | `kz diagnose` | AI root-cause analysis with a confidence score. Never changes anything. |
+| `kz aibom` | Answers "what AI is running here?": every Agent Sandbox, model server, MCP server, hosted-LLM caller and GPU request, with evidence. Exports a CycloneDX 1.6 ML-BOM (`-o cyclonedx`). Secret values are never read. |
 | `kz agent run` | The full loop, gated by an autonomy level (`observe` · `assisted` · `auto-safe` · `autonomous`). |
 | `kz demo` | Deploys a broken app, then detects, diagnoses, fixes with a scoped token, verifies (auto-rollback) and cleans up. |
 | `kz dashboard` | The web control plane. `--read-only` for view-only; `--addr` to change the port. |

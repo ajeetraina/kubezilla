@@ -74,6 +74,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/pods/{namespace}/{name}/logs", s.handlePodLogs)
 	mux.HandleFunc("POST /api/pods/{namespace}/{name}/delete", s.handlePodDelete)
 	mux.HandleFunc("GET /api/agents", s.handleAgents)
+	mux.HandleFunc("GET /api/aibom", s.handleAIBOM)
 	mux.HandleFunc("GET /api/findings", s.handleFindings)
 	mux.HandleFunc("POST /api/diagnose", s.handleDiagnose)
 	mux.HandleFunc("GET /api/audit", s.handleAudit)

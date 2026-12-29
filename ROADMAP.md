@@ -26,6 +26,7 @@ KubeZilla is built in the open and aims for **CNCF Sandbox** donation. Dates are
 - [x] Bring your own model from Settings: Claude, OpenAI, Gemini, Hugging Face, Ollama, Docker Model Runner, LM Studio, vLLM, any OpenAI-compatible endpoint
 - [x] "Fix it": findings → typed plan → approval → scoped apply → verify with fail-fast auto-rollback
 - [x] Hardened image advisor: `:latest`/undigested images, root and privilege-escalation risks, optional cosign signature checks (`kz analyze --verify-signatures`), and a Fix it that pins tags to their running digest
+- [x] AI-BOM (`kz aibom` + AI inventory view): agents, model servers, MCP servers, hosted-LLM callers and GPUs, exported as CycloneDX 1.6
 - [ ] Multiple clusters via kubeconfig contexts
 - [ ] Port-forward, Helm releases, Argo CD / Flux status
 - [ ] Workload-level (multi-pod) logs, decoded Secret editing
