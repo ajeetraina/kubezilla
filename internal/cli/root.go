@@ -49,6 +49,8 @@ Start with:
 		newDiagnoseCommand(gf),
 		newAgentCommand(gf),
 		newDashboardCommand(gf),
+		newPolicyCommand(gf),
+		newAuditCommand(gf),
 		newDemoCommand(gf),
 		newMCPCommand(gf),
 		newFixCommand(gf),

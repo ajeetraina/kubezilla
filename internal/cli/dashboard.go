@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ajeetraina/kubezilla/internal/audit"
 	"github.com/ajeetraina/kubezilla/internal/dashboard"
 	"github.com/ajeetraina/kubezilla/internal/kube"
 	"github.com/ajeetraina/kubezilla/internal/llm"
@@ -24,6 +25,10 @@ func newDashboardCommand(gf *globalFlags) *cobra.Command {
 		inCluster     bool
 		oidc          dashboard.OIDCConfig
 		sessionKey    string
+		policyFile    string
+		auditFile     string
+		trustDomain   string
+		rates         = dashboard.DefaultCostRates
 	)
 	cmd := &cobra.Command{
 		Use:   "dashboard",
@@ -36,6 +41,11 @@ cluster in a single binary:
   • Shell: an interactive terminal into any container
   • Talk to the pod: chat with an AI that sees the pod's spec, events and logs
   • Visualize: topology graph, CPU/memory (metrics-server), health
+  • Sandboxes: create governed AI sandboxes on the cluster (Agent Sandbox)
+    or as microVMs on this machine (Docker Sandboxes), shell into them, and
+    see what each one costs
+  • Governance: one policy file decides which models, actions, images and
+    sandboxes are allowed; every decision lands in a hash-chained audit trail
   • Your model: Claude, OpenAI, Gemini, Hugging Face, or local runners
     (Ollama, Docker Model Runner, LM Studio, vLLM) — picked in Settings
 
@@ -97,6 +107,14 @@ what each person can see and change.`,
 			if readOnly {
 				enableActions = false
 			}
+			policy, err := loadPolicy(policyFile)
+			if err != nil {
+				return err
+			}
+			trail, err := audit.Open(auditFile, 500)
+			if err != nil {
+				return err
+			}
 			opts := dashboard.Options{
 				Addr:           addr,
 				EnableActions:  enableActions,
@@ -104,6 +122,11 @@ what each person can see and change.`,
 				Kubeconfig:     gf.kubeconfig,
 				Context:        kubeContext,
 				SwitchContexts: switchable,
+				Policy:         policy,
+				Audit:          trail,
+				Actor:          actor(gf.kubeconfig),
+				TrustDomain:    trustDomain,
+				CostRates:      &rates,
 			}
 			if login {
 				oidc.SessionKey = []byte(sessionKey)
@@ -124,7 +147,8 @@ what each person can see and change.`,
 					mode = "sign-in required — each user acts with their own RBAC, audited"
 				}
 			}
-			fmt.Printf("🦖 KubeZilla dashboard (%s) → http://%s\n   Ctrl+C to stop.\n", mode, addr)
+			fmt.Printf("🦖 KubeZilla dashboard (%s) → http://%s\n", mode, addr)
+			fmt.Printf("   policy: %s (%s) · audit: %s\n   Ctrl+C to stop.\n", firstNonEmpty(policy.Metadata.Name, "unnamed"), policy.Source, firstNonEmpty(trail.Path(), "in memory only"))
 
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -147,5 +171,11 @@ what each person can see and change.`,
 	cmd.Flags().StringSliceVar(&oidc.Scopes, "oidc-scopes", nil, "scopes to request besides openid (default: email,profile,groups)")
 	cmd.Flags().DurationVar(&oidc.SessionTTL, "session-ttl", 8*time.Hour, "how long a sign-in lasts")
 	cmd.Flags().StringVar(&sessionKey, "session-key", "", "key that encrypts session cookies (or $KZ_SESSION_KEY; generated if unset — replicas must share one)")
+	cmd.Flags().StringVar(&policyFile, "policy", "", "governance policy file (see: kz policy init); default: built-in policy")
+	cmd.Flags().StringVar(&auditFile, "audit-file", audit.DefaultPath(), "hash-chained audit trail file (\"\" keeps it in memory)")
+	cmd.Flags().StringVar(&trustDomain, "trust-domain", "cluster.local", "SPIFFE trust domain for the IDs of remediation identities")
+	cmd.Flags().Float64Var(&rates.CPUHour, "cost-cpu-hour", rates.CPUHour, "price of one CPU core per hour, for sandbox cost estimates")
+	cmd.Flags().Float64Var(&rates.MemGiBHour, "cost-gib-hour", rates.MemGiBHour, "price of 1 GiB of memory per hour")
+	cmd.Flags().Float64Var(&rates.GPUHour, "cost-gpu-hour", rates.GPUHour, "price of one GPU per hour")
 	return cmd
 }

@@ -121,12 +121,22 @@ func (s *llmStore) set(st *LLMSettings) error {
 // provider returns the dashboard-configured provider, or the environment's.
 func (s *Server) provider() (llm.Provider, error) {
 	if st := s.llm.get(); st != nil {
+		if err := s.modelAllowed(firstNonEmptyStr(st.Preset, st.Provider), st.BaseURL); err != nil {
+			return nil, err
+		}
 		return llm.New(llm.Config{Provider: st.Provider, Model: st.Model, BaseURL: st.BaseURL, APIKey: st.APIKey})
 	}
 	if s.opts.NewProvider == nil {
 		return nil, errors.New("no model configured — open Settings to pick one")
 	}
-	return s.opts.NewProvider()
+	p, err := s.opts.NewProvider()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.modelAllowed(p.Name(), envBaseURL(p)); err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 type llmSettingsView struct {
@@ -203,6 +213,10 @@ func (s *Server) handleLLMSettingsSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st.BaseURL = strings.TrimRight(strings.TrimSpace(st.BaseURL), "/")
+	if err := s.modelAllowed(firstNonEmptyStr(st.Preset, st.Provider), st.BaseURL); err != nil {
+		writeErr(w, http.StatusForbidden, err)
+		return
+	}
 	if prev := s.llm.get(); st.APIKey == "" && !in.ClearKey && prev != nil && prev.Provider == st.Provider && prev.BaseURL == st.BaseURL {
 		st.APIKey = prev.APIKey
 	}

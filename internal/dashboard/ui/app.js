@@ -1402,5 +1402,6 @@ async function init() {
   document.querySelectorAll("#nav button").forEach((b) => b.addEventListener("click", schedule));
 }
 
-// After every script has loaded, so views registered by clusters.js exist.
+// Start once every script has loaded, so views registered by clusters.js,
+// studio.js and others exist.
 document.addEventListener("DOMContentLoaded", init);

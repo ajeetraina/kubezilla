@@ -21,7 +21,7 @@
 
 ## 🖥️ The dashboard
 
-`kz dashboard` opens a control plane for your cluster in the browser: **fix** what's broken with one reviewed click, manage anything, shell into any container, and **talk to your pods** with the model of your choice. No Electron, no login, nothing to install in the cluster — or run it in the cluster for your whole team, with sign-in and per-user RBAC. **[Try it live →](https://dash.kubezilla.io)**
+`kz dashboard` opens a control plane for your cluster in the browser: **fix** what's broken with one reviewed click, spin up **governed AI sandboxes** on the cluster or as microVMs on your laptop, manage anything, shell into any container, and **talk to your pods** with the model of your choice — all under **one AI-governance policy** with a tamper-evident audit trail. No Electron, no login, nothing to install in the cluster — or run it in the cluster for your whole team, with sign-in and per-user RBAC. **[Try it live →](https://dash.kubezilla.io)**
 
 <table>
   <tr>
@@ -29,6 +29,18 @@
       <a href="assets/dashboard/fix-it.jpg"><img src="assets/dashboard/fix-it.jpg" alt="Fix it"></a>
       <h3>🛠 Fix it</h3>
       One click on a finding compiles a typed plan — the exact patch, its rollback and the single permission it needs. Approve it and KubeZilla applies it with a throwaway, short-lived ServiceAccount, verifies the rollout, and rolls back automatically if it doesn't hold. Today it fixes wrong probe ports, un-pullable images and OOMKilled containers, and pins mutable image tags to the exact digest already running, so what you tested is what keeps running.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="assets/dashboard/sandboxes.jpg"><img src="assets/dashboard/sandboxes.jpg" alt="Sandboxes"></a>
+      <h3>⬡ Sandboxes on demand</h3>
+      Pick a template, set CPU, memory, network and a lifetime — get a locked-down <a href="https://agent-sandbox.sigs.k8s.io/">Agent Sandbox</a>: gVisor or Kata when available, non-root, no token, read-only root, default-deny network, auto-delete on expiry. Or start a <b>Docker Sandbox microVM</b> on your machine from the same page. Shell in, suspend, extend, see what each one costs.
+    </td>
+    <td width="50%" valign="top">
+      <a href="assets/dashboard/governance.jpg"><img src="assets/dashboard/governance.jpg" alt="AI governance"></a>
+      <h3>⛨ AI governance</h3>
+      One policy file decides which models may see cluster data (local-only mode included), which actions are allowed, and what a sandbox may look like — images, lifetime, resources, network, kernel isolation. Every decision is sealed into a hash-chained audit trail you can verify and stream to your SIEM.
     </td>
   </tr>
   <tr>
@@ -213,9 +225,11 @@ kz agent run -n shop --autonomy assisted
 | `kz aibom` | Answers "what AI is running here?": every Agent Sandbox, model server, MCP server, hosted-LLM caller and GPU request, with evidence. Exports a CycloneDX 1.6 ML-BOM (`-o cyclonedx`). Secret values are never read. |
 | `kz agent run` | The full loop, gated by an autonomy level (`observe` · `assisted` · `auto-safe` · `autonomous`). |
 | `kz demo` | Deploys a broken app, then detects, diagnoses, fixes with a scoped token, verifies (auto-rollback) and cleans up. |
-| `kz dashboard` | The web control plane. `--read-only` for view-only; `--addr` to change the port; `--context` to start on another cluster; `--in-cluster` + `--oidc-*` for a shared, signed-in dashboard. |
+| `kz dashboard` | The web control plane. `--read-only` for view-only; `--policy` to govern it; `--addr` to change the port; `--context` to start on another cluster; `--in-cluster` + `--oidc-*` for a shared, signed-in dashboard. |
 | `kz mcp` | Lets Claude Desktop, Cursor, VS Code or any MCP agent read findings, diagnoses and logs and propose typed fixes, without a kubeconfig of its own. Every call is audited. [Setup →](docs/mcp.md) |
 | `kz fix apply <id>` | Reviews a fix an agent proposed and applies it with a short-lived, least-privilege identity, verified with auto-rollback. |
+| `kz policy init` · `check` · `show` | Write, validate and print the AI-governance policy. |
+| `kz audit verify` · `export` | Prove the audit trail is untouched; export it as JSONL, CloudEvents or OpenTelemetry logs, or send it to a collector. |
 | `kz version` | Prints the version. |
 
 All commands take `-n/--namespace`, `--kubeconfig`, `--provider` and `--model`.
@@ -238,7 +252,9 @@ All commands take `-n/--namespace`, `--kubeconfig`, `--provider` and `--model`.
 |---|---|
 | Kubernetes versions | Built with client-go v0.36; tested on **v1.36**. Any conformant cluster should work. |
 | Distributions | Tested on **kind / Docker Desktop**. Uses only standard APIs and your kubeconfig, so EKS, GKE, AKS, k3s and OpenShift are expected to work. |
-| Agent Sandbox | `agents.x-k8s.io` **v1alpha1** and **v1beta1**, detected automatically. Works without it (falls back to scoped credentials, with a warning). |
+| Agent Sandbox | `agents.x-k8s.io` **v1alpha1** and **v1beta1**, detected automatically; templates, warm pools and claims with the extensions. Works without it (falls back to scoped credentials, with a warning). |
+| Docker Sandboxes | The [`sbx` CLI](https://docs.docker.com/ai/sandboxes/) on macOS and Linux (terminal in the browser); create/stop/remove on Windows. |
+| Audit export | JSONL, CloudEvents 1.0, OpenTelemetry logs (OTLP/HTTP JSON) |
 | Isolation shown | gVisor, Kata, KVM microVMs, runc (flagged as un-isolated) |
 | Metrics | CPU / memory charts when [metrics-server](https://github.com/kubernetes-sigs/metrics-server) is installed |
 
@@ -269,7 +285,8 @@ All commands take `-n/--namespace`, `--kubeconfig`, `--provider` and `--model`.
 - **Least privilege.** Each fix runs with a throwaway ServiceAccount that can touch only the one object it fixes, and expires in minutes.
 - **No rollback, no apply.** If verification fails — or a new pod crashes, OOMs or can't pull its image — the fix is reverted automatically, usually within seconds.
 - **A closed set of fixes.** Only narrow, reversible strategies are applied: probe-port mismatch, image-pull rollback and OOMKilled memory bump (capped at 4Gi). Anything else goes to a human.
-- **Audited.** Every decision and every dashboard action is recorded.
+- **Attributed.** Every change is stamped on the object itself — `kubezilla.dev/approved-by`, `plan`, `strategy` and the SPIFFE ID of the identity that applied it — so `kubectl get -o yaml` shows who and what changed it.
+- **Governed and audited.** One [policy](docs/governance.md) bounds models, actions and sandboxes. Every decision — allowed, failed or denied — is sealed into a hash-chained audit trail; `kz audit verify` points at any line that was edited, removed or reordered.
 
 Details: [architecture](docs/architecture.md) · [safe autonomy](docs/safe-autonomy.md)
 

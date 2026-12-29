@@ -28,3 +28,4 @@ kubeconfig
 coverage.txt
 cover.out
 _site/
+.claude/worktrees/

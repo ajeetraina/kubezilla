@@ -1,6 +1,8 @@
 package dashboard
 
 import (
+	"github.com/ajeetraina/kubezilla/internal/governance"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,15 +36,14 @@ type termMsg struct {
 // handlePodExec bridges a browser terminal (xterm.js over WebSocket) to an
 // interactive shell in a container, like `kubectl exec -it`.
 func (s *Server) handlePodExec(w http.ResponseWriter, r *http.Request) {
-	if !s.opts.EnableActions {
-		writeErr(w, http.StatusForbidden, errActionsDisabled)
-		return
-	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	container := r.URL.Query().Get("container")
 	target := fmt.Sprintf("Pod %s/%s", ns, name)
 	if container != "" {
 		target += " container " + container
+	}
+	if !s.allow(w, r, governance.ActionExec, target) {
+		return
 	}
 
 	// WebSockets are exempt from CORS: insist the page that opened this one

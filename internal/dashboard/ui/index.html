@@ -28,7 +28,10 @@
         <button data-tab="findings" type="button"><span>⚑</span> Findings &amp; diagnosis</button>
         <button data-tab="assistant" type="button"><span>✧</span> Ask the cluster</button>
         <button data-tab="forwards" type="button"><span>⇄</span> Port forwards</button>
-        <button data-tab="audit" type="button"><span>⎙</span> Audit log</button>
+        <div class="nav-group">Sandboxes &amp; governance</div>
+        <button data-tab="sandboxes" type="button"><span>⬡</span> Sandboxes</button>
+        <button data-tab="governance" type="button"><span>⛨</span> AI governance</button>
+        <button data-tab="audit" type="button"><span>⎙</span> Audit trail</button>
         <div class="nav-group">KubeZilla</div>
         <button data-tab="settings" type="button"><span>⚙</span> Model &amp; settings</button>
       </nav>
@@ -94,6 +97,8 @@
           <div id="findingTable"></div>
         </section>
         <section id="assistant" class="view"></section>
+        <section id="sandboxes" class="view"></section>
+        <section id="governance" class="view"></section>
         <section id="audit" class="view"></section>
         <section id="forwards" class="view"></section>
         <section id="settings" class="view"></section>
@@ -120,5 +125,6 @@
   <script src="ops.js"></script>
   <script src="app.js"></script>
   <script src="clusters.js"></script>
+  <script src="studio.js"></script>
 </body>
 </html>
