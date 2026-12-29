@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ajeetraina/kubezilla/internal/kube"
 	"github.com/ajeetraina/kubezilla/internal/remediation"
 	"github.com/ajeetraina/kubezilla/internal/sandbox"
 )
@@ -29,6 +30,8 @@ type fixJob struct {
 	Events     []sandbox.Event     `json:"events"`
 	Created    time.Time           `json:"created"`
 	run        func(*fixJob) error // overridable in tests
+	kc         *kube.Clients       // the approver's clients (impersonating in OIDC mode)
+	user       string              // the approver, for the audit log
 }
 
 type fixStore struct {
@@ -49,6 +52,18 @@ func (f *fixStore) add(j *fixJob) {
 		}
 	}
 	f.jobs[j.ID] = j
+}
+
+// expirePlanned drops plans not yet approved, e.g. after a context switch,
+// so a plan compiled against one cluster can never be applied to another.
+func (f *fixStore) expirePlanned() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for id, j := range f.jobs {
+		if j.State == "planned" {
+			delete(f.jobs, id)
+		}
+	}
 }
 
 // snapshot returns a copy safe to encode while a run appends events.
@@ -83,12 +98,12 @@ func (s *Server) handleFixPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	depName, err := remediation.ResolveDeployment(ctx, s.clients.Typed, in.Kind, in.Namespace, in.Name)
+	depName, err := remediation.ResolveDeployment(ctx, s.kc(ctx).Typed, in.Kind, in.Namespace, in.Name)
 	if err != nil {
 		writeJSON(w, map[string]any{"plan": nil, "reason": err.Error()})
 		return
 	}
-	wl, err := remediation.LoadWorkload(ctx, s.clients.Typed, in.Namespace, depName)
+	wl, err := remediation.LoadWorkload(ctx, s.kc(ctx).Typed, in.Namespace, depName)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -137,6 +152,7 @@ func (s *Server) handleFixApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j.State = "running"
+	j.kc, j.user = s.kc(r.Context()), userOf(r.Context()).Name
 	run := j.run
 	if run == nil {
 		run = s.runFix
@@ -159,7 +175,11 @@ func (s *Server) handleFixApply(w http.ResponseWriter, r *http.Request) {
 func (s *Server) runFix(j *fixJob) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
-	outcome, err := sandbox.Run(ctx, s.clients, j.Plan, sandbox.RunOptions{}, func(e sandbox.Event) {
+	kc := j.kc
+	if kc == nil {
+		kc = s.kc(ctx)
+	}
+	outcome, err := sandbox.Run(ctx, kc, j.Plan, sandbox.RunOptions{}, func(e sandbox.Event) {
 		s.fixes.mu.Lock()
 		j.Events = append(j.Events, e)
 		s.fixes.mu.Unlock()
@@ -167,7 +187,7 @@ func (s *Server) runFix(j *fixJob) error {
 	s.fixes.mu.Lock()
 	j.State = string(outcome)
 	s.fixes.mu.Unlock()
-	s.audit.record("Fix:"+j.Strategy+"→"+string(outcome), fmt.Sprintf("deployments %s/%s", j.Namespace, j.Deployment), err)
+	s.audit.recordAs(j.user, "Fix:"+j.Strategy+"→"+string(outcome), fmt.Sprintf("deployments %s/%s", j.Namespace, j.Deployment), err)
 	return err
 }
 

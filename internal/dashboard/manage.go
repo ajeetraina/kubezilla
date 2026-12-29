@@ -19,21 +19,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
-	"k8s.io/client-go/discovery/cached/memory"
-	"k8s.io/client-go/restmapper"
 	"sigs.k8s.io/yaml"
 )
 
 const fieldManager = "kubezilla-dashboard"
-
-// mapper resolves kinds to resources; it is rebuilt lazily when a kind is
-// unknown (e.g. a CRD installed after the dashboard started).
-func (s *Server) restMapper() *restmapper.DeferredDiscoveryRESTMapper {
-	s.mapperOnce.Do(func() {
-		s.mapper = restmapper.NewDeferredDiscoveryRESTMapper(memory.NewMemCacheClient(s.clients.Typed.Discovery()))
-	})
-	return s.mapper
-}
 
 func (s *Server) mapping(gvk schema.GroupVersionKind) (*meta.RESTMapping, error) {
 	m, err := s.restMapper().RESTMapping(gvk.GroupKind(), gvk.Version)
@@ -89,7 +78,7 @@ func (s *Server) handleApply(w http.ResponseWriter, r *http.Request) {
 			res.Result, res.Error = "error", err.Error()
 		}
 		if !in.DryRun {
-			s.audit.record("Apply", fmt.Sprintf("%s %s", res.Kind, joinNS(res.Namespace, res.Name)), err)
+			s.recordAudit(r.Context(), "Apply", fmt.Sprintf("%s %s", res.Kind, joinNS(res.Namespace, res.Name)), err)
 		}
 		results = append(results, res)
 	}
@@ -104,7 +93,7 @@ func (s *Server) applyOne(r *http.Request, obj *unstructured.Unstructured, defau
 	if err != nil {
 		return fmt.Errorf("unknown kind %s: %w", obj.GroupVersionKind(), err)
 	}
-	ri := s.clients.Dynamic.Resource(m.Resource)
+	ri := s.kc(r.Context()).Dynamic.Resource(m.Resource)
 	var client interface {
 		Get(ctx contextT, name string, opts metav1.GetOptions, sub ...string) (*unstructured.Unstructured, error)
 		Patch(ctx contextT, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, sub ...string) (*unstructured.Unstructured, error)
@@ -202,7 +191,7 @@ var kindCategory = map[string]string{
 }
 
 func (s *Server) handleKinds(w http.ResponseWriter, r *http.Request) {
-	lists, err := s.clients.Typed.Discovery().ServerPreferredResources()
+	lists, err := s.kc(r.Context()).Typed.Discovery().ServerPreferredResources()
 	if err != nil && len(lists) == 0 {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -278,9 +267,9 @@ func (s *Server) handleResources(w http.ResponseWriter, r *http.Request) {
 	ns := r.URL.Query().Get("namespace")
 	var l *unstructured.UnstructuredList
 	if r.URL.Query().Get("namespaced") == "true" {
-		l, err = s.clients.Dynamic.Resource(gvr).Namespace(ns).List(r.Context(), metav1.ListOptions{Limit: 2000})
+		l, err = s.kc(r.Context()).Dynamic.Resource(gvr).Namespace(ns).List(r.Context(), metav1.ListOptions{Limit: 2000})
 	} else {
-		l, err = s.clients.Dynamic.Resource(gvr).List(r.Context(), metav1.ListOptions{Limit: 2000})
+		l, err = s.kc(r.Context()).Dynamic.Resource(gvr).List(r.Context(), metav1.ListOptions{Limit: 2000})
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
@@ -373,9 +362,9 @@ func (s *Server) handleResourceYAML(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var u *unstructured.Unstructured
 	if ns := q.Get("namespace"); ns != "" {
-		u, err = s.clients.Dynamic.Resource(gvr).Namespace(ns).Get(r.Context(), q.Get("name"), metav1.GetOptions{})
+		u, err = s.kc(r.Context()).Dynamic.Resource(gvr).Namespace(ns).Get(r.Context(), q.Get("name"), metav1.GetOptions{})
 	} else {
-		u, err = s.clients.Dynamic.Resource(gvr).Get(r.Context(), q.Get("name"), metav1.GetOptions{})
+		u, err = s.kc(r.Context()).Dynamic.Resource(gvr).Get(r.Context(), q.Get("name"), metav1.GetOptions{})
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
@@ -423,11 +412,11 @@ func (s *Server) handleResourceDelete(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	ns, name := q.Get("namespace"), q.Get("name")
 	if ns != "" {
-		err = s.clients.Dynamic.Resource(gvr).Namespace(ns).Delete(r.Context(), name, metav1.DeleteOptions{})
+		err = s.kc(r.Context()).Dynamic.Resource(gvr).Namespace(ns).Delete(r.Context(), name, metav1.DeleteOptions{})
 	} else {
-		err = s.clients.Dynamic.Resource(gvr).Delete(r.Context(), name, metav1.DeleteOptions{})
+		err = s.kc(r.Context()).Dynamic.Resource(gvr).Delete(r.Context(), name, metav1.DeleteOptions{})
 	}
-	s.audit.record("Delete", fmt.Sprintf("%s %s", gvr.Resource, joinNS(ns, name)), err)
+	s.recordAudit(r.Context(), "Delete", fmt.Sprintf("%s %s", gvr.Resource, joinNS(ns, name)), err)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -468,8 +457,8 @@ func (s *Server) handleScale(w http.ResponseWriter, r *http.Request) {
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	patch := fmt.Sprintf(`{"spec":{"replicas":%d}}`, in.Replicas)
-	_, err := s.clients.Dynamic.Resource(gvr).Namespace(ns).Patch(r.Context(), name, types.MergePatchType, []byte(patch), metav1.PatchOptions{FieldManager: fieldManager})
-	s.audit.record(fmt.Sprintf("Scale→%d", in.Replicas), fmt.Sprintf("%s %s/%s", gvr.Resource, ns, name), err)
+	_, err := s.kc(r.Context()).Dynamic.Resource(gvr).Namespace(ns).Patch(r.Context(), name, types.MergePatchType, []byte(patch), metav1.PatchOptions{FieldManager: fieldManager})
+	s.recordAudit(r.Context(), fmt.Sprintf("Scale→%d", in.Replicas), fmt.Sprintf("%s %s/%s", gvr.Resource, ns, name), err)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -491,8 +480,8 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
 	patch := fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":%q}}}}}`, time.Now().Format(time.RFC3339))
-	_, err := s.clients.Dynamic.Resource(gvr).Namespace(ns).Patch(r.Context(), name, types.StrategicMergePatchType, []byte(patch), metav1.PatchOptions{FieldManager: fieldManager})
-	s.audit.record("RolloutRestart", fmt.Sprintf("%s %s/%s", gvr.Resource, ns, name), err)
+	_, err := s.kc(r.Context()).Dynamic.Resource(gvr).Namespace(ns).Patch(r.Context(), name, types.StrategicMergePatchType, []byte(patch), metav1.PatchOptions{FieldManager: fieldManager})
+	s.recordAudit(r.Context(), "RolloutRestart", fmt.Sprintf("%s %s/%s", gvr.Resource, ns, name), err)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -512,8 +501,8 @@ func (s *Server) handleNamespaceCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("name is required"))
 		return
 	}
-	_, err := s.clients.Typed.CoreV1().Namespaces().Create(r.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: in.Name}}, metav1.CreateOptions{FieldManager: fieldManager})
-	s.audit.record("CreateNamespace", in.Name, err)
+	_, err := s.kc(r.Context()).Typed.CoreV1().Namespaces().Create(r.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: in.Name}}, metav1.CreateOptions{FieldManager: fieldManager})
+	s.recordAudit(r.Context(), "CreateNamespace", in.Name, err)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -523,7 +512,7 @@ func (s *Server) handleNamespaceCreate(w http.ResponseWriter, r *http.Request) {
 
 // handleEvents lists recent events, newest first.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	l, err := s.clients.Typed.CoreV1().Events(r.URL.Query().Get("namespace")).List(r.Context(), metav1.ListOptions{Limit: 1000})
+	l, err := s.kc(r.Context()).Typed.CoreV1().Events(r.URL.Query().Get("namespace")).List(r.Context(), metav1.ListOptions{Limit: 1000})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return

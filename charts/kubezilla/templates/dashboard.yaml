@@ -1,0 +1,211 @@
+{{- if .Values.dashboard.enabled }}
+{{- $d := .Values.dashboard }}
+{{- $name := printf "%s-dashboard" (include "kubezilla.name" .) }}
+{{- $issuer := required "dashboard.oidc.issuer is required when dashboard.enabled" $d.oidc.issuer }}
+{{- $clientID := required "dashboard.oidc.clientID is required when dashboard.enabled" $d.oidc.clientID }}
+{{- $redirect := required "dashboard.oidc.redirectURL is required when dashboard.enabled" $d.oidc.redirectURL }}
+{{- $secretName := printf "%s-secrets" $name }}
+{{- $sessionKey := "" }}
+{{- if not $d.sessionKey.existingSecret }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName }}
+{{- if and $existing (index $existing.data "session-key") }}
+{{- $sessionKey = index $existing.data "session-key" }}
+{{- else }}
+{{- $sessionKey = randAlphaNum 48 | b64enc }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubezilla.labels" . | nindent 4 }}
+---
+# The dashboard acts only as the signed-in user: impersonation is the one
+# permission it needs. Discovery is open to every authenticated identity.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $name }}-impersonator
+  labels:
+    {{- include "kubezilla.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [users, groups]
+    verbs: [impersonate]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $name }}-impersonator
+  labels:
+    {{- include "kubezilla.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $name }}-impersonator
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubezilla.labels" . | nindent 4 }}
+type: Opaque
+data:
+  {{- if $sessionKey }}
+  session-key: {{ $sessionKey }}
+  {{- end }}
+  {{- if $d.oidc.clientSecret }}
+  client-secret: {{ $d.oidc.clientSecret | b64enc }}
+  {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubezilla.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dashboard
+spec:
+  replicas: {{ $d.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kubezilla
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: dashboard
+  template:
+    metadata:
+      labels:
+        {{- include "kubezilla.labels" . | nindent 8 }}
+        app.kubernetes.io/component: dashboard
+    spec:
+      serviceAccountName: {{ $name }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dashboard
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - dashboard
+            - --in-cluster
+            - --addr=0.0.0.0:7878
+            - {{ printf "--oidc-issuer=%s" ($issuer) | quote }}
+            - {{ printf "--oidc-client-id=%s" ($clientID) | quote }}
+            - {{ printf "--oidc-redirect-url=%s" ($redirect) | quote }}
+            - {{ printf "--oidc-username-claim=%s" ($d.oidc.usernameClaim) | quote }}
+            - {{ printf "--oidc-groups-claim=%s" ($d.oidc.groupsClaim) | quote }}
+            {{- with $d.oidc.usernamePrefix }}
+            - {{ printf "--oidc-username-prefix=%s" (.) | quote }}
+            {{- end }}
+            {{- with $d.oidc.groupsPrefix }}
+            - {{ printf "--oidc-groups-prefix=%s" (.) | quote }}
+            {{- end }}
+            {{- with $d.oidc.scopes }}
+            - {{ printf "--oidc-scopes=%s" (join "," .) | quote }}
+            {{- end }}
+            - {{ printf "--session-ttl=%s" ($d.sessionTTL) | quote }}
+            {{- if $d.readOnly }}
+            - --read-only
+            {{- end }}
+          env:
+            - name: KZ_SESSION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.sessionKey.existingSecret | default $secretName }}
+                  key: session-key
+            {{- if or $d.oidc.existingSecret $d.oidc.clientSecret }}
+            - name: KZ_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $d.oidc.existingSecret | default $secretName }}
+                  key: client-secret
+            {{- end }}
+            - name: KUBEZILLA_MODEL
+              value: {{ .Values.llm.model | quote }}
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.llm.apiKeySecret }}
+                  key: {{ .Values.llm.apiKeySecretKey }}
+                  optional: true
+          ports:
+            - name: http
+              containerPort: 7878
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            {{- toYaml $d.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubezilla.labels" . | nindent 4 }}
+spec:
+  type: {{ $d.service.type }}
+  selector:
+    app.kubernetes.io/name: kubezilla
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: dashboard
+  ports:
+    - name: http
+      port: {{ $d.service.port }}
+      targetPort: http
+{{- if $d.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubezilla.labels" . | nindent 4 }}
+  {{- with $d.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $d.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $d.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ required "dashboard.ingress.host is required when the ingress is enabled" $d.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}
+                port:
+                  name: http
+{{- end }}
+{{- end }}

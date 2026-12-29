@@ -22,6 +22,7 @@
         <button data-tab="agents" type="button"><span>✦</span> AI agents</button>
         <button data-tab="aibom" type="button"><span>◈</span> AI inventory</button>
         <button data-tab="resources" type="button"><span>☰</span> All resources</button>
+        <button data-tab="releases" type="button"><span>⎈</span> Releases &amp; GitOps</button>
         <div class="nav-group">Act</div>
         <button data-tab="create" type="button"><span>＋</span> Create / apply YAML</button>
         <button data-tab="findings" type="button"><span>⚑</span> Findings &amp; diagnosis</button>
@@ -82,6 +83,7 @@
           </div>
           <div id="resTable"></div>
         </section>
+        <section id="releases" class="view"></section>
         <section id="create" class="view"></section>
         <section id="findings" class="view">
           <div class="toolbar">
@@ -117,5 +119,6 @@
   <script src="vendor/addon-fit.js"></script>
   <script src="ops.js"></script>
   <script src="app.js"></script>
+  <script src="clusters.js"></script>
 </body>
 </html>

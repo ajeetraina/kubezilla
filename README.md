@@ -21,7 +21,7 @@
 
 ## 🖥️ The dashboard
 
-`kz dashboard` opens a control plane for your cluster in the browser: **fix** what's broken with one reviewed click, manage anything, shell into any container, and **talk to your pods** with the model of your choice. No Electron, no login, nothing to install in the cluster. **[Try it live →](https://dash.kubezilla.io)**
+`kz dashboard` opens a control plane for your cluster in the browser: **fix** what's broken with one reviewed click, manage anything, shell into any container, and **talk to your pods** with the model of your choice. No Electron, no login, nothing to install in the cluster — or run it in the cluster for your whole team, with sign-in and per-user RBAC. **[Try it live →](https://dash.kubezilla.io)**
 
 <table>
   <tr>
@@ -68,6 +68,23 @@
     </td>
   </tr>
 </table>
+
+**Every cluster you work with.** Switch between your kubeconfig contexts from the top bar — the view re-renders against the new cluster, the switch is audited, and your kubeconfig file is never touched.
+
+**Releases & GitOps in one place.** See every Helm release (chart, app version, status, revision history and the objects it owns) alongside Argo CD sync/health and Flux readiness, and click straight through to any resource they manage. Helm values and rendered manifests never leave the server, so secrets stay secret.
+
+**One dashboard for the whole team.** Run it in the cluster with OIDC sign-in, and every request runs as the signed-in user through Kubernetes impersonation — your existing RBAC decides what each person can see and do, and every action is audited with who did it. The dashboard's own ServiceAccount can only impersonate; it holds no other rights.
+
+```sh
+helm install kubezilla charts/kubezilla -n kubezilla --create-namespace \
+  --set dashboard.enabled=true \
+  --set dashboard.oidc.issuer=https://dex.example.com \
+  --set dashboard.oidc.clientID=kubezilla \
+  --set dashboard.oidc.redirectURL=https://kubezilla.example.com/auth/callback \
+  --set dashboard.oidc.existingSecret=kubezilla-oidc   # key: client-secret
+```
+
+Bind people the usual way (`kubectl create rolebinding … --user=alice@example.com`). Set `dashboard.oidc.groupsPrefix` (e.g. `oidc:`) to keep identity-provider groups apart from others; reserved `system:` names are never impersonated.
 
 ---
 
@@ -196,7 +213,7 @@ kz agent run -n shop --autonomy assisted
 | `kz aibom` | Answers "what AI is running here?": every Agent Sandbox, model server, MCP server, hosted-LLM caller and GPU request, with evidence. Exports a CycloneDX 1.6 ML-BOM (`-o cyclonedx`). Secret values are never read. |
 | `kz agent run` | The full loop, gated by an autonomy level (`observe` · `assisted` · `auto-safe` · `autonomous`). |
 | `kz demo` | Deploys a broken app, then detects, diagnoses, fixes with a scoped token, verifies (auto-rollback) and cleans up. |
-| `kz dashboard` | The web control plane. `--read-only` for view-only; `--addr` to change the port. |
+| `kz dashboard` | The web control plane. `--read-only` for view-only; `--addr` to change the port; `--context` to start on another cluster; `--in-cluster` + `--oidc-*` for a shared, signed-in dashboard. |
 | `kz mcp` | Lets Claude Desktop, Cursor, VS Code or any MCP agent read findings, diagnoses and logs and propose typed fixes, without a kubeconfig of its own. Every call is audited. [Setup →](docs/mcp.md) |
 | `kz fix apply <id>` | Reviews a fix an agent proposed and applies it with a short-lived, least-privilege identity, verified with auto-rollback. |
 | `kz version` | Prints the version. |

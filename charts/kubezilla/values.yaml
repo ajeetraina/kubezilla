@@ -36,3 +36,49 @@ rbac:
   create: true
 
 replicaCount: 1
+
+# Shared, in-cluster dashboard with sign-in (`kz dashboard --in-cluster`).
+# Users sign in with OIDC (authorization code + PKCE) and every Kubernetes
+# request is made by impersonating them, so your existing RBAC decides what
+# each person can see and change. The dashboard's own ServiceAccount is only
+# allowed to impersonate users and groups.
+dashboard:
+  enabled: false
+  replicaCount: 1
+  # View only for everyone, whatever their RBAC allows.
+  readOnly: false
+  oidc:
+    issuer: ""            # e.g. https://accounts.google.com, https://dex.example.com
+    clientID: ""
+    redirectURL: ""       # https://<your host>/auth/callback
+    # Client secret: inline (stored in a chart-managed Secret) or an existing
+    # Secret with key "client-secret". Leave both empty for a public PKCE client.
+    clientSecret: ""
+    existingSecret: ""
+    usernameClaim: email
+    groupsClaim: groups
+    # Prefixes keep OIDC identities apart from others in RBAC, e.g. "oidc:".
+    usernamePrefix: ""
+    groupsPrefix: ""
+    scopes: []            # default: email, profile, groups
+  # Key that encrypts session cookies. Generated once and kept across
+  # upgrades unless you bring your own Secret (key "session-key").
+  sessionKey:
+    existingSecret: ""
+  sessionTTL: 8h
+  service:
+    type: ClusterIP
+    port: 80
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    annotations: {}
+    tls: []               # [{secretName: kubezilla-tls, hosts: [kubezilla.example.com]}]
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

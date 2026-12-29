@@ -15,6 +15,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
 )
 
@@ -52,18 +53,19 @@ func (s *Server) handlePodExec(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(1 << 20)
-	s.audit.record("ExecShell", target, nil)
+	s.recordAudit(r.Context(), "ExecShell", target, nil)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	req := s.clients.Typed.CoreV1().RESTClient().Post().Resource("pods").Namespace(ns).Name(name).SubResource("exec").
+	kc := s.kc(r.Context())
+	req := kc.Typed.CoreV1().RESTClient().Post().Resource("pods").Namespace(ns).Name(name).SubResource("exec").
 		VersionedParams(&corev1.PodExecOptions{
 			Container: container, Command: shellCommand,
 			Stdin: true, Stdout: true, Stderr: true, TTY: true,
 		}, scheme.ParameterCodec)
 
-	exec, err := newExecutor(s, req.URL())
+	exec, err := newExecutor(kc.Config, req.URL())
 	if err != nil {
 		_ = conn.Close(websocket.StatusInternalError, err.Error())
 		return
@@ -115,12 +117,12 @@ var errActionsDisabled = errors.New("the dashboard is read-only; restart it with
 
 // newExecutor prefers the WebSocket exec protocol and falls back to SPDY for
 // older API servers.
-func newExecutor(s *Server, u *url.URL) (remotecommand.Executor, error) {
-	spdy, err := remotecommand.NewSPDYExecutor(s.clients.Config, http.MethodPost, u)
+func newExecutor(cfg *rest.Config, u *url.URL) (remotecommand.Executor, error) {
+	spdy, err := remotecommand.NewSPDYExecutor(cfg, http.MethodPost, u)
 	if err != nil {
 		return nil, err
 	}
-	ws, err := remotecommand.NewWebSocketExecutor(s.clients.Config, http.MethodGet, u.String())
+	ws, err := remotecommand.NewWebSocketExecutor(cfg, http.MethodGet, u.String())
 	if err != nil {
 		return spdy, nil
 	}

@@ -50,6 +50,7 @@ async function api(path, opts = {}) {
   }
   if (init.method && init.method !== "GET") init.headers["X-KubeZilla"] = "1";
   const res = await fetch(path, init);
+  if (res.status === 401 && state.config?.login !== false) { location.href = "/auth/login"; throw new Error("sign in required"); }
   const type = res.headers.get("Content-Type") || "";
   const body = type.includes("application/json") ? await res.json() : await res.text();
   if (!res.ok) throw new Error((body && body.error) || body || res.statusText);
@@ -1401,4 +1402,5 @@ async function init() {
   document.querySelectorAll("#nav button").forEach((b) => b.addEventListener("click", schedule));
 }
 
-init();
+// After every script has loaded, so views registered by clusters.js exist.
+document.addEventListener("DOMContentLoaded", init);
