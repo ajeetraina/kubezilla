@@ -42,6 +42,7 @@ type openAIReq struct {
 	MaxTokens      int             `json:"max_tokens,omitempty"`
 	Temperature    float32         `json:"temperature,omitempty"`
 	ResponseFormat *openAIFormat   `json:"response_format,omitempty"`
+	Stream         bool            `json:"stream,omitempty"`
 }
 
 type openAIMessage struct {

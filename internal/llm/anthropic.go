@@ -37,6 +37,7 @@ type anthropicReq struct {
 	System      string             `json:"system,omitempty"`
 	Temperature float32            `json:"temperature,omitempty"`
 	Messages    []anthropicMessage `json:"messages"`
+	Stream      bool               `json:"stream,omitempty"`
 }
 
 type anthropicMessage struct {
@@ -56,7 +57,8 @@ type anthropicResp struct {
 	} `json:"error"`
 }
 
-func (p *anthropicProvider) Complete(ctx context.Context, req Request) (*Response, error) {
+// newRequest builds a Messages API request; stream asks for SSE.
+func (p *anthropicProvider) newRequest(ctx context.Context, req Request, stream bool) (*http.Request, error) {
 	if p.apiKey == "" {
 		return nil, fmt.Errorf("anthropic: ANTHROPIC_API_KEY is not set")
 	}
@@ -88,6 +90,7 @@ func (p *anthropicProvider) Complete(ctx context.Context, req Request) (*Respons
 		System:      system,
 		Temperature: req.Temperature,
 		Messages:    msgs,
+		Stream:      stream,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("anthropic: marshal request: %w", err)
@@ -100,6 +103,15 @@ func (p *anthropicProvider) Complete(ctx context.Context, req Request) (*Respons
 	httpReq.Header.Set("content-type", "application/json")
 	httpReq.Header.Set("x-api-key", p.apiKey)
 	httpReq.Header.Set("anthropic-version", "2023-06-01")
+
+	return httpReq, nil
+}
+
+func (p *anthropicProvider) Complete(ctx context.Context, req Request) (*Response, error) {
+	httpReq, err := p.newRequest(ctx, req, false)
+	if err != nil {
+		return nil, err
+	}
 
 	resp, err := p.http.Do(httpReq)
 	if err != nil {

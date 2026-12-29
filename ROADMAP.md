@@ -28,8 +28,11 @@ KubeZilla is built in the open and aims for **CNCF Sandbox** donation. Dates are
 - [x] Hardened image advisor: `:latest`/undigested images, root and privilege-escalation risks, optional cosign signature checks (`kz analyze --verify-signatures`), and a Fix it that pins tags to their running digest
 - [x] AI-BOM (`kz aibom` + AI inventory view): agents, model servers, MCP servers, hosted-LLM callers and GPUs, exported as CycloneDX 1.6
 - [ ] Multiple clusters via kubeconfig contexts
-- [ ] Port-forward, Helm releases, Argo CD / Flux status
-- [ ] Workload-level (multi-pod) logs, decoded Secret editing
+- [x] Port-forward to a pod or service from the dashboard (audited, closed on exit)
+- [x] Workload-level logs: every pod of a Deployment/StatefulSet/DaemonSet/Job, merged and followed live
+- [x] Decoded Secret editing: key/value table, per-key reveal, binary-safe, conflict-checked
+- [x] Streamed chat replies (Anthropic, OpenAI-compatible, Ollama) with a Stop button
+- [ ] Helm releases, Argo CD / Flux status
 - [ ] Docker Sandboxes (`sbx`) microVM view inside sandbox pods
 - [ ] In-cluster mode with OIDC login and per-user RBAC
 
