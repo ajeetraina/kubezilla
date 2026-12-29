@@ -197,6 +197,8 @@ kz agent run -n shop --autonomy assisted
 | `kz agent run` | The full loop, gated by an autonomy level (`observe` · `assisted` · `auto-safe` · `autonomous`). |
 | `kz demo` | Deploys a broken app, then detects, diagnoses, fixes with a scoped token, verifies (auto-rollback) and cleans up. |
 | `kz dashboard` | The web control plane. `--read-only` for view-only; `--addr` to change the port. |
+| `kz mcp` | Lets Claude Desktop, Cursor, VS Code or any MCP agent read findings, diagnoses and logs and propose typed fixes, without a kubeconfig of its own. Every call is audited. [Setup →](docs/mcp.md) |
+| `kz fix apply <id>` | Reviews a fix an agent proposed and applies it with a short-lived, least-privilege identity, verified with auto-rollback. |
 | `kz version` | Prints the version. |
 
 All commands take `-n/--namespace`, `--kubeconfig`, `--provider` and `--model`.
